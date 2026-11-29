@@ -1373,7 +1373,9 @@ private async freshIdentity(): Promise<Identity> {
       if (sameUid(p.globalId, this.me().globalId)) return;
       const uid = uidOf(p.globalId);
       const prev = this.presence.get(uid);
-      const freshAt = Math.max(p.lastSeen || 0, Date.now());
+      const seenAt = Number(p.lastSeen || 0);
+      if (!seenAt || Date.now() - seenAt > 25000) return;
+      const freshAt = seenAt;
       const isGeneric = !p.name || p.name.startsWith("Peer ") || p.name === "GVND Peer";
       const resolvedName = !isGeneric ? p.name : (prev?.name || p.name || "Peer");
       const resolvedAvatar = (p.avatarUrl && p.avatarUrl.length > 5) ? p.avatarUrl : ((prev as any)?.avatarUrl || "");
@@ -1393,14 +1395,26 @@ private async freshIdentity(): Promise<Identity> {
       if (!prev || Date.now() - (prev.at || 0) > 5000) this.emit();
     });
 
-    gvndControl.subscribeAllThreads((_threadKey, incomingMsg) => {
-      if (sameUid(incomingMsg.from, this.me().globalId)) return;
+    gvndControl.subscribeAllThreads((threadKey, incomingMsg) => {
+      if (sameUid(incomingMsg.from, this.me().globalId)) {
+        if (incomingMsg.status === "delivered" || incomingMsg.status === "read") {
+          this.patchMsg(incomingMsg.id, (item) => ({
+            ...item,
+            status: item.status === "read" ? "read" : incomingMsg.status,
+          }));
+          this.emitPersist();
+        }
+        return;
+      }
       if (!this.forMe(incomingMsg.to) && !sameUid(incomingMsg.to, this.me().globalId)) return;
       const thread = isGroupId(incomingMsg.to) ? incomingMsg.to : incomingMsg.from;
       const hasBlob = incomingMsg.mediaKey
         ? Boolean(this.urls[incomingMsg.mediaKey] || this.rawMedia.has(incomingMsg.mediaKey))
         : true;
       this.insert(thread, { ...incomingMsg, isDownloaded: !incomingMsg.mediaKey });
+      if (incomingMsg.status !== "delivered" && incomingMsg.status !== "read") {
+        gvndControl.ackChatMessage(threadKey, incomingMsg.id, "delivered");
+      }
       this.emitPersist();
     });
 

@@ -52,6 +52,7 @@ class GvndControlPlane {
       if (Date.now() - this.lastAnnounce < 8000) return;
       this.lastAnnounce = Date.now();
       this.gun?.get(NAMESPACE).get("peers").get(peer.globalId).put({
+        app: "GVND_CONNECT_2026",
         globalId: peer.globalId,
         name: peer.name,
         bio: peer.bio || "",
@@ -66,7 +67,7 @@ class GvndControlPlane {
   ) {
     try {
       this.gun?.get(NAMESPACE).get("peers").map().on((data: any) => {
-        if (!data || !data.globalId) return;
+        if (!data || !data.globalId || data.app !== "GVND_CONNECT_2026") return;
         const seenAt = Number(data.lastSeen || 0);
         if (!seenAt || Date.now() - seenAt > 25000) return;
         onPeer({
@@ -104,6 +105,13 @@ class GvndControlPlane {
           groupMeta: msg.groupMeta || null,
         }),
       });
+    } catch {}
+  }
+
+  public ackChatMessage(threadKey: string, msgId: string, status: "delivered" | "read" = "delivered") {
+    try {
+      if (!threadKey || !msgId) return;
+      this.gun?.get(NAMESPACE).get("threads").get(threadKey).get(msgId).put({ status });
     } catch {}
   }
 
