@@ -1,3 +1,4 @@
+import { playMessageBell, startRingBell, stopRingBell } from "./services/soundService";
 import { deriveDeterministicUid, buildGlobalId } from "./services/identityService";
 import { canonicalThreadKey, statusRank } from "./services/chatService";
 import { getUnifiedIceServers } from "./services/iceConfig";
@@ -998,7 +999,7 @@ export class MeshEngine {
   async acceptCall(): Promise<void> {
     const inc = this.incoming;
     if (!inc) return;
-    window.clearTimeout(this.ringTimer);
+    window.clearTimeout(this.ringTimer); stopRingBell();
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
         audio: true,
@@ -1017,7 +1018,7 @@ export class MeshEngine {
       const answer = await this.pc.createAnswer();
       await this.pc.setLocalDescription(answer);
       await this.wireCall(inc.from, { action: "answer", callId: inc.callId, sdp: answer });
-      this.incoming = null;
+      stopRingBell(); this.incoming = null;
       this.live = {
         callId: inc.callId,
         tag: inc.from,
@@ -1453,11 +1454,18 @@ private async freshIdentity(): Promise<Identity> {
       const hasBlob = incomingMsg.mediaKey
         ? Boolean(this.urls[incomingMsg.mediaKey] || this.rawMedia.has(incomingMsg.mediaKey))
         : true;
-      this.insert(thread, { ...incomingMsg, isDownloaded: !incomingMsg.mediaKey });
+      const inserted = this.insert(thread, { ...incomingMsg, isDownloaded: !incomingMsg.mediaKey });
+      if (inserted) playMessageBell();
       if (incomingMsg.status !== "delivered" && incomingMsg.status !== "read") {
         gvndControl.ackChatMessage(threadKey, incomingMsg.id, "delivered", incomingMsg.from);
       }
       this.emitPersist();
+    });
+
+    (gvndControl as any).subscribeRtcSignals?.((from: string, fromName: string, pkt: any) => {
+      if (!pkt?.to || (!this.forMe(pkt.to) && !sameUid(pkt.to, this.me().globalId))) return;
+      if (sameUid(from, this.me().globalId)) return;
+      void this.acceptCallSignal(from, fromName, pkt.body);
     });
 
     gvndControl.subscribeFeeds(this.me().hub, (remotePost) => {
@@ -2777,6 +2785,7 @@ private async freshIdentity(): Promise<Identity> {
   }
 
   private async wireCall(to: string, body: CallBody): Promise<void> {
+    (gvndControl as any).sendRtcSignal?.(this.me().globalId, this.me().name, to, body);
     const box = await seal(this.passphrase, body);
     await this.ship(
       {
@@ -2806,6 +2815,7 @@ private async freshIdentity(): Promise<Identity> {
       }
       if (!body.sdp) return;
       this.incoming = { callId: body.callId, from, name: name || this.nameOf(from), mode: body.mode || "voice", sdp: body.sdp };
+      startRingBell();
       this.emit();
       window.clearTimeout(this.ringTimer);
       this.ringTimer = window.setTimeout(() => {
@@ -2875,6 +2885,7 @@ private async freshIdentity(): Promise<Identity> {
   }
 
   private finishCall(result: CallLog["result"]): void {
+    stopRingBell();
     window.clearTimeout(this.ringTimer);
     window.clearInterval(this.callClock);
     const live = this.live;

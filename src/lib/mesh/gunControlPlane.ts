@@ -62,22 +62,36 @@ class WssMeshBridge {
           this.subscribe("gvnd/v1/presence");
           this.subscribe("gvnd/v1/msg/#");
           this.subscribe("gvnd/v1/ack/#");
+          this.subscribe("gvnd/v1/rtc/#");
           if (this.pingTimer) clearInterval(this.pingTimer);
           this.pingTimer = window.setInterval(() => {
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
               this.ws.send(new Uint8Array([0xc0, 0x00]));
             }
           }, 20000);
-        } else if (type === 3) {
-          let idx = 1, mult = 1, rem = 0, b = 0;
-          do { b = buf[idx++]; rem += (b & 127) * mult; mult *= 128; } while ((b & 128) !== 0);
-          const tLen = (buf[idx] << 8) | buf[idx + 1];
-          idx += 2;
-          const topic = new TextDecoder().decode(buf.slice(idx, idx + tLen));
-          idx += tLen;
-          if ((buf[0] & 0x06) > 0) idx += 2;
-          const body = new TextDecoder().decode(buf.slice(idx));
-          this.onPacket(topic, body);
+        } else {
+          let offset = 0;
+          while (offset < buf.length) {
+            const pType = buf[offset] >> 4;
+            let idx = offset + 1, mult = 1, rem = 0, b = 0;
+            while (idx < buf.length) {
+              b = buf[idx++];
+              rem += (b & 127) * mult;
+              mult *= 128;
+              if ((b & 128) === 0) break;
+            }
+            const end = idx + rem;
+            if (pType === 3 && end <= buf.length) {
+              const tLen = (buf[idx] << 8) | buf[idx + 1];
+              const tStart = idx + 2;
+              const topic = new TextDecoder().decode(buf.slice(tStart, tStart + tLen));
+              let pStart = tStart + tLen;
+              if ((buf[offset] & 0x06) > 0) pStart += 2;
+              const body = new TextDecoder().decode(buf.slice(pStart, end));
+              this.onPacket(topic, body);
+            }
+            offset = end > offset ? end : buf.length;
+          }
         }
       };
       ws.onclose = () => {
@@ -112,6 +126,7 @@ class GvndControlPlane {
   private bridge: WssMeshBridge | null = null;
   private peerCallbacks: Array<(peer: { globalId: string; name: string; bio: string; avatarUrl: string; lastSeen: number }) => void> = [];
   private msgCallbacks: Array<(threadKey: string, msg: any) => void> = [];
+  private rtcCallbacks: Array<(from: string, fromName: string, body: any) => void> = [];
   private seenDirectory = new Map<string, { globalId: string; name: string; lastSeen: number }>();
 
   constructor() {
@@ -154,6 +169,8 @@ class GvndControlPlane {
             } else if (topic.startsWith("gvnd/v1/ack/") && data?.id) {
               const box = topic.slice("gvnd/v1/ack/".length);
               for (const cb of this.msgCallbacks) cb(box, data);
+            } else if (topic.startsWith("gvnd/v1/rtc/") && data?.to && data?.body) {
+              for (const cb of this.rtcCallbacks) cb(String(data.from || ""), String(data.fromName || ""), data);
             }
           } catch {}
         });
@@ -272,6 +289,17 @@ class GvndControlPlane {
         });
       });
     } catch (err) { logMeshWarn("gun_sub_threads", err); }
+  }
+
+  public sendRtcSignal(from: string, fromName: string, to: string, body: any) {
+    try {
+      const targetUid = String(to || "").split("#").pop()?.toLowerCase() || String(to || "").toLowerCase();
+      this.bridge?.publish(`gvnd/v1/rtc/${targetUid}`, JSON.stringify({ from, fromName, to, body }));
+    } catch (err) { logMeshWarn("rtc_pub", err); }
+  }
+
+  public subscribeRtcSignals(cb: (from: string, fromName: string, pkt: any) => void) {
+    this.rtcCallbacks.push(cb);
   }
 
   public putFeedPost(hub: string, post: any) {

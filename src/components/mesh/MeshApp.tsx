@@ -359,6 +359,10 @@ function Shell({ snap, eng }: { snap: Snap; eng: MeshEngine }) {
 }
 
 function ChatList({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine; onOpen: (tag: string) => void }) {
+  const [selectedChats, setSelectedChats] = useState<string[]>([]);
+  const chatPressTimer = useRef<number | null>(null);
+  const didChatLongPress = useRef(false);
+  const toggleSelectChat = (t: string) => setSelectedChats((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
   const byUid = new Map<string, string>();
   for (const k of Object.keys(snap.chats)) byUid.set(uidOf(k) || k, k);
   for (const peer of snap.peers) {
@@ -379,13 +383,57 @@ function ChatList({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine; onOpen: 
   }
 
   return (
-    <ul>
+    <div>
+      {selectedChats.length > 0 && (
+        <div className="flex items-center justify-between border-b border-primary/40 bg-surface px-4 py-2.5">
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setSelectedChats([])} className="rounded-full p-1 hover:bg-elevated">
+              <X className="size-5" />
+            </button>
+            <span className="text-sm font-bold text-primary">{selectedChats.length} selected</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm(`${selectedChats.length} chat(s) delete karein?`)) {
+                selectedChats.forEach((t) => (eng as any).deleteChat(t));
+                setSelectedChats([]);
+              }
+            }}
+            className="flex items-center gap-1.5 rounded-xl bg-danger/15 px-3 py-1.5 text-xs font-semibold text-danger"
+          >
+            <Trash2 className="size-4" /> Delete
+          </button>
+        </div>
+      )}
+      <ul>
       {rows.map((row) => {
+        const isChatSelected = selectedChats.includes(row.tag);
         const online = snap.peers.some((p) => sameUid(p.globalId, row.tag) || p.globalId === row.tag);
         const preview = previewText(row.last);
         return (
-          <li key={row.tag} className="flex items-center pr-2 hover:bg-elevated">
-            <button type="button" className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left" onClick={() => onOpen(row.tag)}>
+          <li key={row.tag} className={`flex items-center transition-colors ${isChatSelected ? "bg-primary/20" : "hover:bg-elevated"}`}>
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left select-none"
+              onPointerDown={() => {
+                didChatLongPress.current = false;
+                if (chatPressTimer.current) clearTimeout(chatPressTimer.current);
+                chatPressTimer.current = window.setTimeout(() => {
+                  didChatLongPress.current = true;
+                  toggleSelectChat(row.tag);
+                  try { navigator.vibrate?.(25); } catch {}
+                }, 420);
+              }}
+              onPointerUp={() => { if (chatPressTimer.current) clearTimeout(chatPressTimer.current); }}
+              onPointerCancel={() => { if (chatPressTimer.current) clearTimeout(chatPressTimer.current); }}
+              onPointerMove={() => { if (chatPressTimer.current) clearTimeout(chatPressTimer.current); }}
+              onClick={() => {
+                if (didChatLongPress.current) { didChatLongPress.current = false; return; }
+                if (selectedChats.length > 0) { toggleSelectChat(row.tag); return; }
+                onOpen(row.tag);
+              }}
+            >
               <Avatar
                 name={nameOf(snap, row.tag)}
                 online={online}
@@ -425,24 +473,11 @@ function ChatList({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine; onOpen: 
                 </span>
               </span>
             </button>
-            <button
-              type="button"
-              title="Delete chat"
-              aria-label="Delete chat"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (window.confirm(`${nameOf(snap, row.tag)} ko chat list se delete karein?`)) {
-                  (eng as any).deleteChat(row.tag);
-                }
-              }}
-              className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-danger/15 hover:text-danger"
-            >
-              <Trash2 className="size-4" />
-            </button>
           </li>
         );
       })}
-    </ul>
+      </ul>
+    </div>
   );
 }
 
@@ -1292,7 +1327,7 @@ function ChatPane({
 
       <div className="flex gap-2 px-3 pb-3 text-xs text-muted">
         <button type="button" onClick={() => { if (window.confirm("Is chat ka history delete karein?")) eng.clearThread(key); }}>Clear chat</button>
-        <button type="button" className="text-danger" onClick={() => { if (window.confirm("Is user ko chat list se permanently delete karein?")) { (eng as any).deleteChat(key); onBack(); } }}>Delete chat</button>
+        
         {!isGroupId(key) && <button type="button" onClick={() => eng.toggleBlock(key)}>{blocked ? "Unblock" : "Block"}</button>}
         {!isGroupId(key) && <button type="button" className="text-amber-400" onClick={() => { if (window.confirm("Is peer ko spam/fake report karein? High-trust report par turant Trust Score girega.")) (eng as any).reportPeerNode(key); }}>Report node</button>}
         {group && <button type="button" onClick={() => eng.leaveGroup(group.id)}>Leave group</button>}
