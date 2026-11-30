@@ -412,7 +412,7 @@ function ChatList({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine; onOpen: 
         const online = snap.peers.some((p) => sameUid(p.globalId, row.tag) || p.globalId === row.tag);
         const preview = previewText(row.last);
         return (
-          <li key={row.tag} className={`flex items-center transition-colors ${isChatSelected ? "bg-primary/20" : "hover:bg-elevated"}`}>
+          <li key={row.tag} className={`flex items-center border-l-4 transition-colors ${isChatSelected ? "border-primary bg-emerald-500/25 ring-1 ring-inset ring-primary/60" : "border-transparent hover:bg-elevated"}`}>
             <button
               type="button"
               className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left select-none"
@@ -454,6 +454,7 @@ function ChatList({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine; onOpen: 
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className="truncate font-semibold">{nameOf(snap, row.tag)}</span>
+                    {isChatSelected && <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-fg">✓</span>}
                     {!isGroupId(row.tag) && (
                       <VerificationBadge
                         verified={snap.peers.find((p) => sameUid(p.globalId, row.tag))?.verification?.verified}

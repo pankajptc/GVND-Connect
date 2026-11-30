@@ -63,6 +63,7 @@ class WssMeshBridge {
           this.subscribe("gvnd/v1/msg/#");
           this.subscribe("gvnd/v1/ack/#");
           this.subscribe("gvnd/v1/rtc/#");
+          this.subscribe("gvnd/v1/inbox/#");
           if (this.pingTimer) clearInterval(this.pingTimer);
           this.pingTimer = window.setInterval(() => {
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -109,12 +110,12 @@ class WssMeshBridge {
     this.ws.send(new Uint8Array([0x82, ...this.encodeLen(pl.length), ...pl]));
   }
 
-  public publish(topic: string, payload: string) {
+  public publish(topic: string, payload: string, retain = false) {
     if (!this.ws || !this.connected || this.ws.readyState !== WebSocket.OPEN) return;
     const tBytes = this.encodeStr(topic);
     const pBytes = Array.from(new TextEncoder().encode(payload));
     const rem = tBytes.length + pBytes.length;
-    this.ws.send(new Uint8Array([0x30, ...this.encodeLen(rem), ...tBytes, ...pBytes]));
+    this.ws.send(new Uint8Array([retain ? 0x31 : 0x30, ...this.encodeLen(rem), ...tBytes, ...pBytes]));
   }
 }
 
@@ -163,7 +164,7 @@ class GvndControlPlane {
               const uid = p.globalId.split("#").pop()?.toLowerCase();
               if (uid) this.seenDirectory.set(uid, p);
               for (const cb of this.peerCallbacks) cb(p);
-            } else if (topic.startsWith("gvnd/v1/msg/") && data?.id && data?.from) {
+            } else if ((topic.startsWith("gvnd/v1/msg/") || topic.startsWith("gvnd/v1/inbox/")) && data?.id && data?.from) {
               const box = topic.slice("gvnd/v1/msg/".length);
               for (const cb of this.msgCallbacks) cb(box, data);
             } else if (topic.startsWith("gvnd/v1/ack/") && data?.id) {
@@ -176,6 +177,10 @@ class GvndControlPlane {
         });
       }
     } catch (err) { logMeshWarn("gun_init", err); }
+  }
+
+  public reconnectNow() {
+    try { (this.bridge as any)?.connect?.(); } catch {}
   }
 
   public isKnownOnMesh(tag: string): { found: boolean; peer?: { globalId: string; name: string } } {
@@ -251,6 +256,8 @@ class GvndControlPlane {
     try {
       const box = threadKey.startsWith("#group_") ? threadKey : this.canonicalPair(msg.from, msg.to || threadKey);
       this.bridge?.publish(`gvnd/v1/msg/${box}`, JSON.stringify(msg));
+      const toUid = String(msg.to || "").split("#").pop()?.toLowerCase();
+      if (toUid) this.bridge?.publish(`gvnd/v1/inbox/${toUid}/${msg.id}`, JSON.stringify(msg), true);
       this.gun?.get(NAMESPACE).get("threads").get(box).get(msg.id).put({
         id: msg.id,
         from: msg.from,
@@ -294,7 +301,7 @@ class GvndControlPlane {
   public sendRtcSignal(from: string, fromName: string, to: string, body: any) {
     try {
       const targetUid = String(to || "").split("#").pop()?.toLowerCase() || String(to || "").toLowerCase();
-      this.bridge?.publish(`gvnd/v1/rtc/${targetUid}`, JSON.stringify({ from, fromName, to, body }));
+      this.bridge?.publish(`gvnd/v1/rtc/${targetUid}`, JSON.stringify({ from, fromName, to, body }), body?.action === "offer");
     } catch (err) { logMeshWarn("rtc_pub", err); }
   }
 

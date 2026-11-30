@@ -935,7 +935,12 @@ export class MeshEngine {
   }
 
   async startCall(tag: string, mode: "voice" | "video", opts: { pin?: string; dialer: boolean }): Promise<string | null> {
-    const target = tag.trim();
+    let target = tag.trim();
+    if (!target.startsWith("@")) {
+      const pMatch = this.snap.peers.find((p) => sameUid(p.globalId, target));
+      const cMatch = this.contacts.find((c) => sameUid(c.tag, target) && c.tag.startsWith("@"));
+      target = pMatch?.globalId || cMatch?.tag || `@peer@${this.me().hub || "mrt"}#${uidOf(target)}`;
+    }
     if (this.live || this.incoming) return "Pehle wali call khatam karo.";
     if (sameUid(target, this.me().globalId)) return "Khud ko call nahi kar sakte.";
     if (!tagOk(target)) return "Global tag sahi format mein nahi hai.";
@@ -1121,6 +1126,16 @@ export class MeshEngine {
         this.persist();
         this.emitPersist();
         void this.broadcastHello();
+    if (typeof document !== "undefined" && !(window as any).__gvndResumeHook) {
+      (window as any).__gvndResumeHook = true;
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+          (gvndControl as any).reconnectNow?.();
+          void this.broadcastHello();
+          void this.pullAll();
+        }
+      });
+    }
         this.toast("Profile picture update ho gayi!");
       }
       return null;
@@ -1455,7 +1470,22 @@ private async freshIdentity(): Promise<Identity> {
         ? Boolean(this.urls[incomingMsg.mediaKey] || this.rawMedia.has(incomingMsg.mediaKey))
         : true;
       const inserted = this.insert(thread, { ...incomingMsg, isDownloaded: !incomingMsg.mediaKey });
-      if (inserted) playMessageBell();
+      if (inserted) {
+        playMessageBell();
+        try {
+          if (typeof document !== "undefined" && document.hidden && "Notification" in window) {
+            const title = this.nameOf(incomingMsg.from) || "GVND Connect";
+            const body = incomingMsg.content || "Naya message aaya hai";
+            if (Notification.permission === "granted") {
+              new Notification(title, { body, icon: "/favicon.svg" });
+            } else if (Notification.permission !== "denied") {
+              void Notification.requestPermission().then((perm) => {
+                if (perm === "granted") new Notification(title, { body, icon: "/favicon.svg" });
+              });
+            }
+          }
+        } catch {}
+      }
       if (incomingMsg.status !== "delivered" && incomingMsg.status !== "read") {
         gvndControl.ackChatMessage(threadKey, incomingMsg.id, "delivered", incomingMsg.from);
       }
@@ -2816,6 +2846,11 @@ private async freshIdentity(): Promise<Identity> {
       if (!body.sdp) return;
       this.incoming = { callId: body.callId, from, name: name || this.nameOf(from), mode: body.mode || "voice", sdp: body.sdp };
       startRingBell();
+      try {
+        if (typeof document !== "undefined" && document.hidden && "Notification" in window && Notification.permission === "granted") {
+          new Notification(`Incoming ${body.mode === "video" ? "Video" : "Voice"} Call`, { body: name || from, icon: "/favicon.svg" });
+        }
+      } catch {}
       this.emit();
       window.clearTimeout(this.ringTimer);
       this.ringTimer = window.setTimeout(() => {
@@ -3020,6 +3055,17 @@ private async freshIdentity(): Promise<Identity> {
   }
 
   markRead(tag: string): void {
+    try {
+      const list = this.chats[this.resolve(tag)] || [];
+      const u1 = uidOf(this.me().globalId);
+      const u2 = uidOf(tag);
+      const box = [u1, u2].sort().join("__");
+      for (const m of list) {
+        if (!sameUid(m.from, this.me().globalId) && m.status !== "read") {
+          (gvndControl as any).ackChatMessage?.(box, m.id, "read", m.from);
+        }
+      }
+    } catch {}
     const k = uidOf(tag) || tag;
     const list = this.chats[k] || this.chats[tag];
     if (!Array.isArray(list) || list.length === 0) return;
