@@ -1438,7 +1438,7 @@ private async freshIdentity(): Promise<Identity> {
     });
 
     gvndControl.subscribeAllThreads((threadKey, incomingMsg) => {
-      if (sameUid(incomingMsg.from, this.me().globalId)) {
+      if (!incomingMsg.from || sameUid(incomingMsg.from, this.me().globalId)) {
         if (incomingMsg.status === "delivered" || incomingMsg.status === "read") {
           this.patchMsg(incomingMsg.id, (item) => ({
             ...item,

@@ -10,6 +10,7 @@ const PUBLIC_RELAYS = [
 // Minimal zero-dependency MQTT 3.1.1 over WSS pub-sub client for guaranteed mobile-data NAT traversal
 class WssMeshBridge {
   private ws: WebSocket | null = null;
+  private pingTimer: number | null = null;
   private connected = false;
   private urlIdx = 0;
   private urls = [
@@ -61,6 +62,12 @@ class WssMeshBridge {
           this.subscribe("gvnd/v1/presence");
           this.subscribe("gvnd/v1/msg/#");
           this.subscribe("gvnd/v1/ack/#");
+          if (this.pingTimer) clearInterval(this.pingTimer);
+          this.pingTimer = window.setInterval(() => {
+            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+              this.ws.send(new Uint8Array([0xc0, 0x00]));
+            }
+          }, 20000);
         } else if (type === 3) {
           let idx = 1, mult = 1, rem = 0, b = 0;
           do { b = buf[idx++]; rem += (b & 127) * mult; mult *= 128; } while ((b & 128) !== 0);
@@ -144,7 +151,7 @@ class GvndControlPlane {
             } else if (topic.startsWith("gvnd/v1/msg/") && data?.id && data?.from) {
               const box = topic.slice("gvnd/v1/msg/".length);
               for (const cb of this.msgCallbacks) cb(box, data);
-            } else if (topic.startsWith("gvnd/v1/ack/") && data?.id && data?.from) {
+            } else if (topic.startsWith("gvnd/v1/ack/") && data?.id) {
               const box = topic.slice("gvnd/v1/ack/".length);
               for (const cb of this.msgCallbacks) cb(box, data);
             }
