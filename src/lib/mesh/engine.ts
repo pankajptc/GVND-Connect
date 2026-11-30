@@ -579,6 +579,38 @@ export class MeshEngine {
     this.toast(`Forwarded to ${targetTags.length} chat(s)`);
   }
 
+  reactMessage(thread: string, id: string, emoji: string): void {
+    const k = this.resolve(thread);
+    const list = this.chats[k];
+    if (!list) return;
+    const meId = this.me().globalId;
+    this.chats[k] = list.map((m) => {
+      if (m.id !== id) return m;
+      const reactions = { ...(m.reactions || {}) };
+      const arr = new Set(reactions[emoji] || []);
+      if (arr.has(meId)) arr.delete(meId);
+      else arr.add(meId);
+      if (arr.size === 0) delete reactions[emoji];
+      else reactions[emoji] = Array.from(arr);
+      const updated = { ...m, reactions };
+      gvndControl.putChatMessage(k, updated);
+      return updated;
+    });
+    this.emitPersist();
+  }
+
+  votePoll(postId: string, optionIdx: number): void {
+    const meId = uidOf(this.me().globalId);
+    this.posts = this.posts.map((p) => {
+      if (p.id !== postId || !p.poll) return p;
+      const votes = { ...(p.poll.votes || {}), [meId]: optionIdx };
+      const updated = { ...p, poll: { ...p.poll, votes }, rev: (p.rev || 1) + 1 };
+      gvndControl.putFeedPost(this.me().hub, updated);
+      return updated;
+    });
+    this.emitPersist();
+  }
+
   toggleStar(id: string): void {
     this.starred = this.starred.includes(id) ? this.starred.filter((x) => x !== id) : [...this.starred, id];
     this.emitPersist();
@@ -629,6 +661,7 @@ export class MeshEngine {
   }
 
   setTyping(to: string, on: boolean): void {
+    (gvndControl as any).publishTyping?.(this.me().globalId, to, on);
     if (!to) return;
     void this.ship(
       {

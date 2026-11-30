@@ -64,6 +64,7 @@ class WssMeshBridge {
           this.subscribe("gvnd/v1/ack/#");
           this.subscribe("gvnd/v1/rtc/#");
           this.subscribe("gvnd/v1/inbox/#");
+          this.subscribe("gvnd/v1/typing/#");
           if (this.pingTimer) clearInterval(this.pingTimer);
           this.pingTimer = window.setInterval(() => {
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -128,6 +129,7 @@ class GvndControlPlane {
   private peerCallbacks: Array<(peer: { globalId: string; name: string; bio: string; avatarUrl: string; lastSeen: number }) => void> = [];
   private msgCallbacks: Array<(threadKey: string, msg: any) => void> = [];
   private rtcCallbacks: Array<(from: string, fromName: string, body: any) => void> = [];
+  private typingCallbacks: Array<(from: string, to: string, typing: boolean) => void> = [];
   private seenDirectory = new Map<string, { globalId: string; name: string; lastSeen: number }>();
 
   constructor() {
@@ -172,6 +174,8 @@ class GvndControlPlane {
               for (const cb of this.msgCallbacks) cb(box, data);
             } else if (topic.startsWith("gvnd/v1/rtc/") && data?.to && data?.body) {
               for (const cb of this.rtcCallbacks) cb(String(data.from || ""), String(data.fromName || ""), data);
+            } else if (topic.startsWith("gvnd/v1/typing/") && data?.from && data?.to) {
+              for (const cb of this.typingCallbacks) cb(String(data.from), String(data.to), Boolean(data.typing));
             }
           } catch {}
         });
@@ -296,6 +300,17 @@ class GvndControlPlane {
         });
       });
     } catch (err) { logMeshWarn("gun_sub_threads", err); }
+  }
+
+  public publishTyping(from: string, to: string, typing: boolean) {
+    try {
+      const box = this.canonicalPair(from, to);
+      this.bridge?.publish(`gvnd/v1/typing/${box}`, JSON.stringify({ from, to, typing }));
+    } catch (err) { logMeshWarn("typing_pub", err); }
+  }
+
+  public subscribeTyping(cb: (from: string, to: string, typing: boolean) => void) {
+    this.typingCallbacks.push(cb);
   }
 
   public sendRtcSignal(from: string, fromName: string, to: string, body: any) {

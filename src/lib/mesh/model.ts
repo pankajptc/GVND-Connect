@@ -29,6 +29,7 @@ export type Post = {
   rev: number;
   deleted?: boolean;
   localOnly?: boolean;
+  poll?: { question: string; options: string[]; votes: Record<string, number> };
 };
 
 export type Quote = { id: string; author: string; preview: string };
@@ -57,6 +58,7 @@ export type Msg = {
   // --- MULTI-HOP MESH FIELDS ---
   ttl?: number;
   hopPath?: string[];
+  reactions?: Record<string, string[]>;
 };
 
 export type Contact = { name: string; tag: string };

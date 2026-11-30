@@ -1,3 +1,4 @@
+import { ChatListPane } from "@/components/mesh/chat/ChatListPane";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Ban, Check, CheckCheck, Clock, Copy, CornerUpRight, Edit3, FileText,
@@ -250,7 +251,7 @@ function Shell({ snap, eng }: { snap: Snap; eng: MeshEngine }) {
           })}
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {tab === "chats" && <ChatList snap={snap} eng={eng} onOpen={openChat} />}
+          {tab === "chats" && <ChatListPane snap={snap} eng={eng} onOpen={openChat} />}
           {tab === "feeds" && (
             <FeedList snap={snap} eng={eng} onOpen={openPost} onChat={openChat} />
           )}
@@ -357,131 +358,6 @@ function Shell({ snap, eng }: { snap: Snap; eng: MeshEngine }) {
     </div>
   );
 }
-
-function ChatList({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine; onOpen: (tag: string) => void }) {
-  const [selectedChats, setSelectedChats] = useState<string[]>([]);
-  const chatPressTimer = useRef<number | null>(null);
-  const didChatLongPress = useRef(false);
-  const toggleSelectChat = (t: string) => setSelectedChats((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
-  const byUid = new Map<string, string>();
-  for (const k of Object.keys(snap.chats)) byUid.set(uidOf(k) || k, k);
-  for (const peer of snap.peers) {
-    const u = uidOf(peer.globalId) || peer.globalId;
-    if (!byUid.has(u)) byUid.set(u, peer.globalId);
-  }
-  const tags = new Set<string>(byUid.values());
-  const rows = [...tags]
-    .map((tag) => {
-      const msgs = messagesFor(snap, tag);
-      const last = msgs[msgs.length - 1];
-      return { tag, last, unread: unreadCount(snap, tag), when: last?.timestamp || 0 };
-    })
-    .sort((a, b) => b.when - a.when || nameOf(snap, a.tag).localeCompare(nameOf(snap, b.tag)));
-
-  if (rows.length === 0) {
-    return <Empty icon={MessageCircle} title="Koi chat nahi" body="Naya chat shuru karo, ya Meera ko message bhejo." />;
-  }
-
-  return (
-    <div>
-      {selectedChats.length > 0 && (
-        <div className="flex items-center justify-between border-b border-primary/40 bg-surface px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setSelectedChats([])} className="rounded-full p-1 hover:bg-elevated">
-              <X className="size-5" />
-            </button>
-            <span className="text-sm font-bold text-primary">{selectedChats.length} selected</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm(`${selectedChats.length} chat(s) delete karein?`)) {
-                selectedChats.forEach((t) => (eng as any).deleteChat(t));
-                setSelectedChats([]);
-              }
-            }}
-            className="flex items-center gap-1.5 rounded-xl bg-danger/15 px-3 py-1.5 text-xs font-semibold text-danger"
-          >
-            <Trash2 className="size-4" /> Delete
-          </button>
-        </div>
-      )}
-      <ul>
-      {rows.map((row) => {
-        const isChatSelected = selectedChats.includes(row.tag);
-        const online = snap.peers.some((p) => sameUid(p.globalId, row.tag) || p.globalId === row.tag);
-        const preview = previewText(row.last);
-        return (
-          <li key={row.tag} className={`flex items-center border-l-4 transition-colors ${isChatSelected ? "border-primary bg-emerald-500/25 ring-1 ring-inset ring-primary/60" : "border-transparent hover:bg-elevated"}`}>
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left select-none"
-              onPointerDown={() => {
-                didChatLongPress.current = false;
-                if (chatPressTimer.current) clearTimeout(chatPressTimer.current);
-                chatPressTimer.current = window.setTimeout(() => {
-                  didChatLongPress.current = true;
-                  toggleSelectChat(row.tag);
-                  try { navigator.vibrate?.(25); } catch {}
-                }, 420);
-              }}
-              onPointerUp={() => { if (chatPressTimer.current) clearTimeout(chatPressTimer.current); }}
-              onPointerCancel={() => { if (chatPressTimer.current) clearTimeout(chatPressTimer.current); }}
-              onPointerMove={() => { if (chatPressTimer.current) clearTimeout(chatPressTimer.current); }}
-              onClick={() => {
-                if (didChatLongPress.current) { didChatLongPress.current = false; return; }
-                if (selectedChats.length > 0) { toggleSelectChat(row.tag); return; }
-                onOpen(row.tag);
-              }}
-            >
-              <Avatar
-                name={nameOf(snap, row.tag)}
-                online={online}
-                src={
-                  (snap.peers.find((p) => sameUid(p.globalId, row.tag)) as any)?.avatarUrl ||
-                  (() => {
-                    try {
-                      const c = JSON.parse(localStorage.getItem("meshnet_peer_cache") || "{}");
-                      const hit = Object.entries(c).find(([k]) => sameUid(k, row.tag));
-                      return (hit?.[1] as any)?.avatarUrl || "";
-                    } catch {
-                      return "";
-                    }
-                  })()
-                }
-              />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate font-semibold">{nameOf(snap, row.tag)}</span>
-                    {isChatSelected && <span className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-fg">✓</span>}
-                    {!isGroupId(row.tag) && (
-                      <VerificationBadge
-                        verified={snap.peers.find((p) => sameUid(p.globalId, row.tag))?.verification?.verified}
-                        type={snap.peers.find((p) => sameUid(p.globalId, row.tag))?.verification?.type}
-                      />
-                    )}
-                  </span>
-                  {row.when > 0 && <span className="shrink-0 text-xs text-muted tabular-nums">{formatWhen(row.when)}</span>}
-                </span>
-                <span className="mt-0.5 flex items-center justify-between gap-2 text-sm text-muted">
-                  <span className="truncate">{preview}</span>
-                  {row.unread > 0 && (
-                    <span className="grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-xs font-semibold text-primary-fg tabular-nums">
-                      {row.unread}
-                    </span>
-                  )}
-                </span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
-      </ul>
-    </div>
-  );
-}
-
 
 function ChatPane({
   snap,
@@ -717,6 +593,23 @@ function ChatPane({
           </div>
 
           <div className="flex items-center gap-0.5">
+            {selectedMsgs.length === 1 && !selectedMsgs[0].isDeleted && (
+              <div className="mr-1 flex items-center gap-0.5 rounded-full border border-border bg-bg px-1.5 py-0.5">
+                {["👍", "❤️", "😂", "😮", "😢", "🙏"].map((emo) => (
+                  <button
+                    key={emo}
+                    type="button"
+                    onClick={() => {
+                      (eng as any).reactMessage?.(key, selectedMsgs[0].id, emo);
+                      setSelectedIds([]);
+                    }}
+                    className="px-1 text-sm transition-transform hover:scale-125"
+                  >
+                    {emo}
+                  </button>
+                ))}
+              </div>
+            )}
             {selectedMsgs.length === 1 && !selectedMsgs[0].isDeleted && (
               <IconBtn
                 label="Reply"

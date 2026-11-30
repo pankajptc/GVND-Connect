@@ -1,3 +1,4 @@
+import { NetworkSettingsCard } from "@/components/mesh/profile/NetworkSettingsCard";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Ban, Check, CheckCheck, Clock, Copy, CornerUpRight, Edit3, FileText,
@@ -1529,6 +1530,11 @@ export function ProfilePane({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine
           Logout
         </button>
       </section>
+    </div>
+  );
+}
+
+<NetworkSettingsCard eng={eng} />
     </div>
   );
 }
