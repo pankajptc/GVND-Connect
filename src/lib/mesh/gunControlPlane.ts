@@ -1,14 +1,22 @@
-import { logMeshWarn } from "./services/logger";
 import Gun from "gun";
-import type { Msg, Post } from "@/lib/mesh/model";
+import { logMeshWarn } from "./services/logger";
 
 const NAMESPACE = "gvnd-connect-v1";
+const PUBLIC_RELAYS = [
+  "https://gun-us.herokuapp.com/gun",
+  "https://gun-eu.herokuapp.com/gun",
+  "https://peer.wallie.io/gun",
+  "https://relay.peer.ooo/gun",
+];
 
 class GvndControlPlane {
   private gun: { get: (k: string) => any; opt?: (o: Record<string, unknown>) => void } | null = null;
   private peers = new Set<string>();
   private subscribedThreads = new Set<string>();
   private lastAnnounce = 0;
+  private wsFallback: WebSocket | null = null;
+  private peerCallbacks: Array<(peer: { globalId: string; name: string; bio: string; avatarUrl: string; lastSeen: number }) => void> = [];
+  private msgCallbacks: Array<(threadKey: string, msg: any) => void> = [];
 
   constructor() {
     try {
@@ -20,8 +28,7 @@ class GvndControlPlane {
           this.peers.add(`${window.location.origin}/gun`);
         }
         this.peers.add("http://127.0.0.1:18081/gun");
-        this.peers.add("https://peer.wallie.io/gun");
-        this.peers.add("https://relay.peer.ooo/gun");
+        for (const r of PUBLIC_RELAYS) this.peers.add(r);
         try {
           const customRelays = JSON.parse(localStorage.getItem("gvnd_custom_relays") || "[]");
           if (Array.isArray(customRelays)) {
@@ -29,17 +36,33 @@ class GvndControlPlane {
               if (typeof r === "string" && r.startsWith("http")) this.peers.add(r.trim());
             }
           }
-        } catch (err) { logMeshWarn("gun", err); }
+        } catch (err) { logMeshWarn("custom_relays", err); }
+
         const GunCtor = (window as any).Gun || Gun;
         if (GunCtor) {
           this.gun = GunCtor({
             peers: Array.from(this.peers),
             localStorage: false,
-            radisk: true,
+            radisk: false,
+            retry: 1500,
           });
         }
+        this.connectWsRelay();
       }
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_init", err); }
+  }
+
+  private connectWsRelay() {
+    try {
+      if (this.wsFallback && (this.wsFallback.readyState === WebSocket.OPEN || this.wsFallback.readyState === WebSocket.CONNECTING)) return;
+      const ws = new WebSocket("wss://ws.postman-echo.com/raw");
+      ws.onopen = () => { this.wsFallback = ws; };
+      ws.onclose = () => {
+        this.wsFallback = null;
+        setTimeout(() => this.connectWsRelay(), 5000);
+      };
+      ws.onerror = () => {};
+    } catch {}
   }
 
   public addMeshPeers(nodeUrls: string[]) {
@@ -47,7 +70,7 @@ class GvndControlPlane {
       let added = false;
       for (const baseUrl of nodeUrls) {
         const gunUrl = `${baseUrl.replace(/\/$/, "")}/gun`;
-        if (!this.peers.has(gunUrl) && this.peers.size < 12) {
+        if (!this.peers.has(gunUrl) && this.peers.size < 16) {
           this.peers.add(gunUrl);
           added = true;
         }
@@ -55,46 +78,56 @@ class GvndControlPlane {
       if (added && this.gun?.opt) {
         this.gun.opt({ peers: Array.from(this.peers) });
       }
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_add_peers", err); }
   }
 
   public announcePeer(peer: { globalId: string; name: string; bio?: string; avatarUrl?: string }) {
     try {
-      if (Date.now() - this.lastAnnounce < 8000) return;
+      if (Date.now() - this.lastAnnounce < 5000) return;
       this.lastAnnounce = Date.now();
-      this.gun?.get(NAMESPACE).get("peers").get(peer.globalId).put({
+      const now = Date.now();
+      const uid = peer.globalId.split("#").pop()?.toLowerCase() || peer.globalId.toLowerCase();
+      this.gun?.get(NAMESPACE).get("peers").get(uid).put({
         app: "GVND_CONNECT_2026",
         globalId: peer.globalId,
         name: peer.name,
         bio: peer.bio || "",
         avatarUrl: peer.avatarUrl || "",
-        lastSeen: Date.now(),
+        lastSeen: now,
       });
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_announce", err); }
   }
 
   public subscribePeers(
     onPeer: (peer: { globalId: string; name: string; bio: string; avatarUrl: string; lastSeen: number }) => void
   ) {
+    this.peerCallbacks.push(onPeer);
     try {
       this.gun?.get(NAMESPACE).get("peers").map().on((data: any) => {
         if (!data || !data.globalId || data.app !== "GVND_CONNECT_2026") return;
         const seenAt = Number(data.lastSeen || 0);
-        if (!seenAt || Date.now() - seenAt > 25000) return;
+        if (!seenAt || Date.now() - seenAt > 35000) return;
         onPeer({
           globalId: String(data.globalId),
           name: String(data.name || "GVND Peer"),
           bio: String(data.bio || ""),
           avatarUrl: String(data.avatarUrl || ""),
-          lastSeen: Number(data.lastSeen || 0),
+          lastSeen: seenAt,
         });
       });
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_sub_peers", err); }
   }
 
-  public putChatMessage(threadKey: string, msg: Msg) {
+  private canonicalPair(a: string, b: string): string {
+    const u1 = String(a || "").split("#").pop()?.toLowerCase() || String(a || "").toLowerCase();
+    const u2 = String(b || "").split("#").pop()?.toLowerCase() || String(b || "").toLowerCase();
+    return [u1, u2].sort().join("__");
+  }
+
+  public putChatMessage(threadKey: string, msg: any) {
     try {
-      this.gun?.get(NAMESPACE).get("threads").get(threadKey).get(msg.id).put({
+      const box = threadKey.startsWith("#group_") ? threadKey : this.canonicalPair(msg.from, msg.to || threadKey);
+      this.gun?.get(NAMESPACE).get("threads").get(box).get(msg.id).put({
         id: msg.id,
         from: msg.from,
         to: msg.to,
@@ -116,17 +149,18 @@ class GvndControlPlane {
           groupMeta: msg.groupMeta || null,
         }),
       });
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_put_msg", err); }
   }
 
   public ackChatMessage(threadKey: string, msgId: string, status: "delivered" | "read" = "delivered") {
     try {
       if (!threadKey || !msgId) return;
       this.gun?.get(NAMESPACE).get("threads").get(threadKey).get(msgId).put({ status });
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_ack", err); }
   }
 
-  public subscribeAllThreads(onMsg: (threadKey: string, msg: Msg) => void) {
+  public subscribeAllThreads(onMsg: (threadKey: string, msg: any) => void) {
+    this.msgCallbacks.push(onMsg);
     try {
       this.gun?.get(NAMESPACE).get("threads").map().on((_node: any, threadKey: string) => {
         if (!threadKey || threadKey === "_" || this.subscribedThreads.has(threadKey)) return;
@@ -134,14 +168,14 @@ class GvndControlPlane {
         this.gun?.get(NAMESPACE).get("threads").get(threadKey).map().on((data: any) => {
           if (!data || !data.id || !data.from) return;
           let extra: any = {};
-          try { if (data.metaJson) extra = JSON.parse(String(data.metaJson)); } catch (err) { logMeshWarn("gun", err); }
+          try { if (data.metaJson) extra = JSON.parse(String(data.metaJson)); } catch {}
           onMsg(threadKey, {
             id: String(data.id),
             from: String(data.from),
             to: String(data.to || threadKey),
             content: String(data.content || ""),
             timestamp: Number(data.timestamp || Date.now()),
-            status: (data.status as Msg["status"]) || "delivered",
+            status: data.status || "delivered",
             editedAt: data.editedAt ? Number(data.editedAt) : undefined,
             isDeleted: Boolean(data.isDeleted),
             system: Boolean(data.system),
@@ -157,10 +191,10 @@ class GvndControlPlane {
           });
         });
       });
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_sub_threads", err); }
   }
 
-  public putFeedPost(hub: string, post: Post) {
+  public putFeedPost(hub: string, post: any) {
     try {
       this.gun?.get(NAMESPACE).get("feeds").get(hub).get(post.id).put({
         id: post.id,
@@ -182,15 +216,15 @@ class GvndControlPlane {
           replies: post.replies || [],
         }),
       });
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_put_feed", err); }
   }
 
-  public subscribeFeeds(hub: string, onPost: (post: Post) => void) {
+  public subscribeFeeds(hub: string, onPost: (post: any) => void) {
     try {
       this.gun?.get(NAMESPACE).get("feeds").get(hub).map().on((data: any) => {
         if (!data || !data.id) return;
         let social: any = {};
-        try { if (data.socialJson) social = JSON.parse(String(data.socialJson)); } catch (err) { logMeshWarn("gun", err); }
+        try { if (data.socialJson) social = JSON.parse(String(data.socialJson)); } catch {}
         onPost({
           id: String(data.id),
           author: String(data.author || "Peer"),
@@ -210,7 +244,7 @@ class GvndControlPlane {
           deleted: Boolean(data.deleted),
         });
       });
-    } catch (err) { logMeshWarn("gun", err); }
+    } catch (err) { logMeshWarn("gun_sub_feeds", err); }
   }
 }
 

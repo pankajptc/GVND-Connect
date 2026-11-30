@@ -3051,6 +3051,14 @@ private async freshIdentity(): Promise<Identity> {
 }
 
   private resolve(tag: string): string {
+    if (tag.startsWith("@") && tag.includes("#")) {
+      const oldBare = Object.keys(this.chats).find((k) => !k.startsWith("@") && !isGroupId(k) && sameUid(k, tag));
+      if (oldBare && oldBare !== tag) {
+        this.chats[tag] = [...(this.chats[oldBare] || []), ...(this.chats[tag] || [])];
+        delete this.chats[oldBare];
+      }
+      return tag;
+    }
     if (this.chats[tag] || isGroupId(tag)) return tag;
     const hit = Object.keys(this.chats).find((key) => !isGroupId(key) && sameUid(key, tag));
     return hit || tag;
