@@ -1530,11 +1530,7 @@ export function ProfilePane({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine
           Logout
         </button>
       </section>
-    </div>
-  );
-}
-
-<NetworkSettingsCard eng={eng} />
+          <NetworkSettingsCard eng={eng} />
     </div>
   );
 }
