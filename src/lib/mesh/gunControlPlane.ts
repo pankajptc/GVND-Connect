@@ -18,8 +18,16 @@ class GvndControlPlane {
           this.peers.add(`${window.location.origin}/gun`);
         }
         this.peers.add("http://127.0.0.1:18081/gun");
-        this.peers.add("https://gun-manhattan.herokuapp.com/gun");
         this.peers.add("https://peer.wallie.io/gun");
+        this.peers.add("https://relay.peer.ooo/gun");
+        try {
+          const customRelays = JSON.parse(localStorage.getItem("gvnd_custom_relays") || "[]");
+          if (Array.isArray(customRelays)) {
+            for (const r of customRelays) {
+              if (typeof r === "string" && r.startsWith("http")) this.peers.add(r.trim());
+            }
+          }
+        } catch {}
         if ((window as any).Gun) {
           this.gun = (window as any).Gun({
             peers: Array.from(this.peers),

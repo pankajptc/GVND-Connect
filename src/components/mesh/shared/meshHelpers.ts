@@ -1,19 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import {
-  ArrowLeft, Ban, Check, CheckCheck, Clock, Copy, CornerUpRight, Edit3, FileText,
-  Reply, Image as ImageIcon, Lock, MapPin, MessageCircle, Mic, MoreVertical,
-  Newspaper, Phone, PhoneOff, Plus, Radio, Repeat2, Search, Send, Star, Trash2,
-  UserRound, Users, Video, Volume2, X, ShieldCheck, ShieldAlert, QrCode, Wifi, Globe
-} from "lucide-react";
-import { getLocalHostShareUrl, openFileWithAndroidBridge } from "@/lib/mesh/nativeBridge";
-import { QRCodeSVG } from "@/components/mesh/QRCodeSVG";
-import {
-  EMPTY_SNAP, getEngine, type MeshEngine, type LiveCall, type Msg, type Post, type Snap
-} from "@/lib/mesh/engine";
-import {
-  REPORT_HIDE_AT, type Category, type Contact, formatDuration, formatWhen, initial,
-  isGroupId, safeMediaSrc, sameUid, tagOk, uidOf, hashPhoneSimple, type VerificationInfo
-} from "@/lib/mesh/model";
+import type { Category, Msg, Post, Snap } from "@/lib/mesh/engine";
+import { REPORT_HIDE_AT, isGroupId, sameUid, uidOf } from "@/lib/mesh/model";
 
 export function threadKey(snap: Snap, tag: string): string {
   if (snap.chats[tag]) return tag;
@@ -34,12 +20,6 @@ export function nameOf(snap: Snap, tag: string): string {
 
   const peer = snap.peers.find((p) => sameUid(p.globalId, tag));
   if (peer?.name && peer.name !== "Peer" && !peer.name.startsWith("Peer ") && peer.name !== "GVND Peer") {
-    try {
-      const c = JSON.parse(localStorage.getItem("meshnet_peer_cache") || "{}");
-      const u = String(uidOf(tag) || tag).toLowerCase().replace(/^#/, "");
-      c[u] = { ...(c[u] || {}), name: peer.name, avatarUrl: (peer as any).avatarUrl || c[u]?.avatarUrl || "", globalId: peer.globalId };
-      localStorage.setItem("meshnet_peer_cache", JSON.stringify(c));
-    } catch {}
     return peer.name;
   }
 

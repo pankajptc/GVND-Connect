@@ -3,6 +3,24 @@ import ReactDOM from "react-dom/client";
 import "./styles.css";
 import { MeshApp } from "./components/mesh/MeshApp";
 
+if (typeof window !== "undefined" && !(window as any).__gvndQuotaGuard) {
+  (window as any).__gvndQuotaGuard = true;
+  const origSetItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key: string, value: string) {
+    try {
+      origSetItem.call(this, key, value);
+    } catch (err: any) {
+      if (err?.name === "QuotaExceededError" || err?.code === 22) {
+        try {
+          this.removeItem("meshnet_hash_directory");
+          this.removeItem("meshnet_peer_cache");
+          origSetItem.call(this, key, value);
+        } catch {}
+      }
+    }
+  };
+}
+
 if (typeof window !== "undefined") {
   const origFetch = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
