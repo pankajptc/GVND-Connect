@@ -164,6 +164,7 @@ export function Composer({
   const [name, setName] = useState("");
   const [groupName, setGroupName] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
+  const [notFoundTag, setNotFoundTag] = useState<string | null>(null);
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-bg/70 md:items-center" onClick={onClose}>
       <form
@@ -187,7 +188,14 @@ export function Composer({
             eng.note("Tag @name@hub#id jaisa hona chahiye.");
             return;
           }
-          if (name.trim()) eng.saveContact(name.trim(), clean);
+          const check = (eng as any).checkUserOnMesh?.(clean) || { exists: true };
+          if (!check.exists && notFoundTag !== clean) {
+            setNotFoundTag(clean);
+            eng.note("Yeh user abhi mesh/portal par nahi mila. Invite bhejein ya offline chat shuru karein.");
+            return;
+          }
+          if (name.trim() || check.name) eng.saveContact((name.trim() || check.name || clean), clean);
+          setNotFoundTag(null);
           onOpen(clean);
           onClose();
         }}
@@ -203,7 +211,41 @@ export function Composer({
         {mode === "chat" ? (
           <>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" aria-label="Name" className="w-full rounded-lg border border-border bg-bg px-3 py-3 text-sm outline-none" />
-            <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="@meera@mrt#meera001" aria-label="Global tag" className="w-full rounded-lg border border-border bg-bg px-3 py-3 text-sm outline-none" />
+            <input value={tag} onChange={(e) => { setTag(e.target.value); setNotFoundTag(null); }} placeholder="@meera@mrt#meera001" aria-label="Global tag" className="w-full rounded-lg border border-border bg-bg px-3 py-3 text-sm outline-none" />
+            {notFoundTag && (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-2">
+                <p className="font-semibold text-amber-300">User ({notFoundTag}) abhi mesh ya portal par active nahi hai.</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const inviteText = `GVND Connect par mujhse judein! Meri Global ID: ${eng.getSnapshot().me.globalId} — App download karke is ID par message karein.`;
+                      if (navigator.share) {
+                        void navigator.share({ title: "GVND Connect Invite", text: inviteText }).catch(() => {});
+                      } else {
+                        void navigator.clipboard?.writeText(inviteText);
+                        eng.note("Invite message copy ho gaya! WhatsApp/SMS se bhej dein.");
+                      }
+                    }}
+                    className="flex-1 rounded-lg bg-primary py-2 font-semibold text-primary-fg"
+                  >
+                    Send Invite
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (name.trim()) eng.saveContact(name.trim(), notFoundTag);
+                      onOpen(notFoundTag);
+                      setNotFoundTag(null);
+                      onClose();
+                    }}
+                    className="rounded-lg border border-border bg-elevated px-3 py-2 font-semibold text-fg"
+                  >
+                    Offline Queue
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         ) : (
           <>

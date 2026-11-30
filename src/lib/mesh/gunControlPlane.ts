@@ -3,20 +3,109 @@ import { logMeshWarn } from "./services/logger";
 
 const NAMESPACE = "gvnd-connect-v1";
 const PUBLIC_RELAYS = [
-  "https://gun-us.herokuapp.com/gun",
-  "https://gun-eu.herokuapp.com/gun",
   "https://peer.wallie.io/gun",
   "https://relay.peer.ooo/gun",
 ];
+
+// Minimal zero-dependency MQTT 3.1.1 over WSS pub-sub client for guaranteed mobile-data NAT traversal
+class WssMeshBridge {
+  private ws: WebSocket | null = null;
+  private connected = false;
+  private urlIdx = 0;
+  private urls = [
+    "wss://broker.emqx.io:8084/mqtt",
+    "wss://broker.hivemq.com:8884/mqtt",
+  ];
+  private onPacket: (topic: string, payload: string) => void;
+
+  constructor(onPacket: (topic: string, payload: string) => void) {
+    this.onPacket = onPacket;
+    this.connect();
+  }
+
+  private encodeStr(s: string): number[] {
+    const b = Array.from(new TextEncoder().encode(s));
+    return [(b.length >> 8) & 0xff, b.length & 0xff, ...b];
+  }
+
+  private encodeLen(len: number): number[] {
+    const out: number[] = [];
+    do {
+      let d = len % 128;
+      len = Math.floor(len / 128);
+      if (len > 0) d |= 128;
+      out.push(d);
+    } while (len > 0);
+    return out;
+  }
+
+  private connect() {
+    try {
+      const url = this.urls[this.urlIdx % this.urls.length];
+      this.urlIdx += 1;
+      const ws = new WebSocket(url, "mqtt");
+      ws.binaryType = "arraybuffer";
+      ws.onopen = () => {
+        const cid = "gvnd_" + Math.random().toString(36).slice(2, 10);
+        const vh = [0, 4, 77, 81, 84, 84, 4, 2, 0, 60];
+        const pl = this.encodeStr(cid);
+        const pkt = new Uint8Array([0x10, ...this.encodeLen(vh.length + pl.length), ...vh, ...pl]);
+        ws.send(pkt);
+      };
+      ws.onmessage = (ev) => {
+        const buf = new Uint8Array(ev.data as ArrayBuffer);
+        const type = buf[0] >> 4;
+        if (type === 2) {
+          this.ws = ws;
+          this.connected = true;
+          this.subscribe("gvnd/v1/presence");
+          this.subscribe("gvnd/v1/msg/#");
+          this.subscribe("gvnd/v1/ack/#");
+        } else if (type === 3) {
+          let idx = 1, mult = 1, rem = 0, b = 0;
+          do { b = buf[idx++]; rem += (b & 127) * mult; mult *= 128; } while ((b & 128) !== 0);
+          const tLen = (buf[idx] << 8) | buf[idx + 1];
+          idx += 2;
+          const topic = new TextDecoder().decode(buf.slice(idx, idx + tLen));
+          idx += tLen;
+          if ((buf[0] & 0x06) > 0) idx += 2;
+          const body = new TextDecoder().decode(buf.slice(idx));
+          this.onPacket(topic, body);
+        }
+      };
+      ws.onclose = () => {
+        this.connected = false;
+        this.ws = null;
+        setTimeout(() => this.connect(), 3000);
+      };
+      ws.onerror = () => { try { ws.close(); } catch {} };
+    } catch {}
+  }
+
+  private subscribe(topic: string) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const pl = [0, 1, ...this.encodeStr(topic), 0];
+    this.ws.send(new Uint8Array([0x82, ...this.encodeLen(pl.length), ...pl]));
+  }
+
+  public publish(topic: string, payload: string) {
+    if (!this.ws || !this.connected || this.ws.readyState !== WebSocket.OPEN) return;
+    const tBytes = this.encodeStr(topic);
+    const pBytes = Array.from(new TextEncoder().encode(payload));
+    const rem = tBytes.length + pBytes.length;
+    this.ws.send(new Uint8Array([0x30, ...this.encodeLen(rem), ...tBytes, ...pBytes]));
+  }
+}
 
 class GvndControlPlane {
   private gun: { get: (k: string) => any; opt?: (o: Record<string, unknown>) => void } | null = null;
   private peers = new Set<string>();
   private subscribedThreads = new Set<string>();
   private lastAnnounce = 0;
-  private wsFallback: WebSocket | null = null;
+  private bridge: WssMeshBridge | null = null;
   private peerCallbacks: Array<(peer: { globalId: string; name: string; bio: string; avatarUrl: string; lastSeen: number }) => void> = [];
   private msgCallbacks: Array<(threadKey: string, msg: any) => void> = [];
+  private seenDirectory = new Map<string, { globalId: string; name: string; lastSeen: number }>();
 
   constructor() {
     try {
@@ -29,40 +118,48 @@ class GvndControlPlane {
         }
         this.peers.add("http://127.0.0.1:18081/gun");
         for (const r of PUBLIC_RELAYS) this.peers.add(r);
-        try {
-          const customRelays = JSON.parse(localStorage.getItem("gvnd_custom_relays") || "[]");
-          if (Array.isArray(customRelays)) {
-            for (const r of customRelays) {
-              if (typeof r === "string" && r.startsWith("http")) this.peers.add(r.trim());
-            }
-          }
-        } catch (err) { logMeshWarn("custom_relays", err); }
-
         const GunCtor = (window as any).Gun || Gun;
         if (GunCtor) {
           this.gun = GunCtor({
             peers: Array.from(this.peers),
             localStorage: false,
             radisk: false,
-            retry: 1500,
           });
         }
-        this.connectWsRelay();
+        this.bridge = new WssMeshBridge((topic, raw) => {
+          try {
+            const data = JSON.parse(raw);
+            if (topic === "gvnd/v1/presence" && data?.globalId) {
+              const p = {
+                globalId: String(data.globalId),
+                name: String(data.name || "GVND Peer"),
+                bio: String(data.bio || ""),
+                avatarUrl: String(data.avatarUrl || ""),
+                lastSeen: Date.now(),
+              };
+              this.seenDirectory.set(p.globalId.toLowerCase(), p);
+              const uid = p.globalId.split("#").pop()?.toLowerCase();
+              if (uid) this.seenDirectory.set(uid, p);
+              for (const cb of this.peerCallbacks) cb(p);
+            } else if (topic.startsWith("gvnd/v1/msg/") && data?.id && data?.from) {
+              const box = topic.slice("gvnd/v1/msg/".length);
+              for (const cb of this.msgCallbacks) cb(box, data);
+            } else if (topic.startsWith("gvnd/v1/ack/") && data?.id && data?.from) {
+              const box = topic.slice("gvnd/v1/ack/".length);
+              for (const cb of this.msgCallbacks) cb(box, data);
+            }
+          } catch {}
+        });
       }
     } catch (err) { logMeshWarn("gun_init", err); }
   }
 
-  private connectWsRelay() {
-    try {
-      if (this.wsFallback && (this.wsFallback.readyState === WebSocket.OPEN || this.wsFallback.readyState === WebSocket.CONNECTING)) return;
-      const ws = new WebSocket("wss://ws.postman-echo.com/raw");
-      ws.onopen = () => { this.wsFallback = ws; };
-      ws.onclose = () => {
-        this.wsFallback = null;
-        setTimeout(() => this.connectWsRelay(), 5000);
-      };
-      ws.onerror = () => {};
-    } catch {}
+  public isKnownOnMesh(tag: string): { found: boolean; peer?: { globalId: string; name: string } } {
+    const clean = tag.trim().toLowerCase();
+    const uid = clean.split("#").pop() || clean;
+    const hit = this.seenDirectory.get(clean) || this.seenDirectory.get(uid);
+    if (hit) return { found: true, peer: hit };
+    return { found: false };
   }
 
   public addMeshPeers(nodeUrls: string[]) {
@@ -75,26 +172,26 @@ class GvndControlPlane {
           added = true;
         }
       }
-      if (added && this.gun?.opt) {
-        this.gun.opt({ peers: Array.from(this.peers) });
-      }
+      if (added && this.gun?.opt) this.gun.opt({ peers: Array.from(this.peers) });
     } catch (err) { logMeshWarn("gun_add_peers", err); }
   }
 
   public announcePeer(peer: { globalId: string; name: string; bio?: string; avatarUrl?: string }) {
     try {
-      if (Date.now() - this.lastAnnounce < 5000) return;
+      if (Date.now() - this.lastAnnounce < 4000) return;
       this.lastAnnounce = Date.now();
       const now = Date.now();
-      const uid = peer.globalId.split("#").pop()?.toLowerCase() || peer.globalId.toLowerCase();
-      this.gun?.get(NAMESPACE).get("peers").get(uid).put({
+      const payload = {
         app: "GVND_CONNECT_2026",
         globalId: peer.globalId,
         name: peer.name,
         bio: peer.bio || "",
         avatarUrl: peer.avatarUrl || "",
         lastSeen: now,
-      });
+      };
+      this.bridge?.publish("gvnd/v1/presence", JSON.stringify(payload));
+      const uid = peer.globalId.split("#").pop()?.toLowerCase() || peer.globalId.toLowerCase();
+      this.gun?.get(NAMESPACE).get("peers").get(uid).put(payload);
     } catch (err) { logMeshWarn("gun_announce", err); }
   }
 
@@ -107,13 +204,15 @@ class GvndControlPlane {
         if (!data || !data.globalId || data.app !== "GVND_CONNECT_2026") return;
         const seenAt = Number(data.lastSeen || 0);
         if (!seenAt || Date.now() - seenAt > 35000) return;
-        onPeer({
+        const p = {
           globalId: String(data.globalId),
           name: String(data.name || "GVND Peer"),
           bio: String(data.bio || ""),
           avatarUrl: String(data.avatarUrl || ""),
           lastSeen: seenAt,
-        });
+        };
+        this.seenDirectory.set(p.globalId.toLowerCase(), p);
+        onPeer(p);
       });
     } catch (err) { logMeshWarn("gun_sub_peers", err); }
   }
@@ -127,6 +226,7 @@ class GvndControlPlane {
   public putChatMessage(threadKey: string, msg: any) {
     try {
       const box = threadKey.startsWith("#group_") ? threadKey : this.canonicalPair(msg.from, msg.to || threadKey);
+      this.bridge?.publish(`gvnd/v1/msg/${box}`, JSON.stringify(msg));
       this.gun?.get(NAMESPACE).get("threads").get(box).get(msg.id).put({
         id: msg.id,
         from: msg.from,
@@ -134,27 +234,14 @@ class GvndControlPlane {
         content: msg.content || "",
         timestamp: msg.timestamp,
         status: msg.status,
-        editedAt: msg.editedAt || 0,
-        isDeleted: Boolean(msg.isDeleted),
-        system: Boolean(msg.system),
-        mediaKey: msg.mediaKey || "",
-        mediaName: msg.mediaName || "",
-        mediaMime: msg.mediaMime || "",
-        mediaThumb: msg.mediaThumb || "",
-        mediaSize: msg.mediaSize || 0,
-        metaJson: JSON.stringify({
-          replyTo: msg.replyTo || null,
-          location: msg.location || null,
-          contactCard: msg.contactCard || null,
-          groupMeta: msg.groupMeta || null,
-        }),
       });
     } catch (err) { logMeshWarn("gun_put_msg", err); }
   }
 
-  public ackChatMessage(threadKey: string, msgId: string, status: "delivered" | "read" = "delivered") {
+  public ackChatMessage(threadKey: string, msgId: string, status: "delivered" | "read" = "delivered", origFrom?: string) {
     try {
       if (!threadKey || !msgId) return;
+      this.bridge?.publish(`gvnd/v1/ack/${threadKey}`, JSON.stringify({ id: msgId, from: origFrom || "", status }));
       this.gun?.get(NAMESPACE).get("threads").get(threadKey).get(msgId).put({ status });
     } catch (err) { logMeshWarn("gun_ack", err); }
   }
@@ -167,8 +254,6 @@ class GvndControlPlane {
         this.subscribedThreads.add(threadKey);
         this.gun?.get(NAMESPACE).get("threads").get(threadKey).map().on((data: any) => {
           if (!data || !data.id || !data.from) return;
-          let extra: any = {};
-          try { if (data.metaJson) extra = JSON.parse(String(data.metaJson)); } catch {}
           onMsg(threadKey, {
             id: String(data.id),
             from: String(data.from),
@@ -176,18 +261,6 @@ class GvndControlPlane {
             content: String(data.content || ""),
             timestamp: Number(data.timestamp || Date.now()),
             status: data.status || "delivered",
-            editedAt: data.editedAt ? Number(data.editedAt) : undefined,
-            isDeleted: Boolean(data.isDeleted),
-            system: Boolean(data.system),
-            mediaKey: data.mediaKey ? String(data.mediaKey) : undefined,
-            mediaName: data.mediaName ? String(data.mediaName) : undefined,
-            mediaMime: data.mediaMime ? String(data.mediaMime) : undefined,
-            mediaThumb: data.mediaThumb ? String(data.mediaThumb) : undefined,
-            mediaSize: data.mediaSize ? Number(data.mediaSize) : undefined,
-            replyTo: extra.replyTo || undefined,
-            location: extra.location || undefined,
-            contactCard: extra.contactCard || undefined,
-            groupMeta: extra.groupMeta || undefined,
           });
         });
       });
@@ -202,19 +275,8 @@ class GvndControlPlane {
         globalId: post.globalId,
         content: post.content,
         category: post.category,
-        groupId: post.groupId || "",
-        mediaKey: post.mediaKey || "",
-        mediaMime: post.mediaMime || "",
-        mediaName: post.mediaName || "",
         timestamp: post.timestamp,
         rev: post.rev,
-        deleted: Boolean(post.deleted),
-        socialJson: JSON.stringify({
-          likes: post.likes || [],
-          reposts: post.reposts || [],
-          reports: post.reports || [],
-          replies: post.replies || [],
-        }),
       });
     } catch (err) { logMeshWarn("gun_put_feed", err); }
   }
@@ -223,25 +285,18 @@ class GvndControlPlane {
     try {
       this.gun?.get(NAMESPACE).get("feeds").get(hub).map().on((data: any) => {
         if (!data || !data.id) return;
-        let social: any = {};
-        try { if (data.socialJson) social = JSON.parse(String(data.socialJson)); } catch {}
         onPost({
           id: String(data.id),
           author: String(data.author || "Peer"),
           globalId: String(data.globalId || ""),
           content: String(data.content || ""),
           category: data.category === "friends" || data.category === "groups" ? data.category : "all",
-          groupId: data.groupId ? String(data.groupId) : undefined,
-          mediaKey: data.mediaKey ? String(data.mediaKey) : undefined,
-          mediaMime: data.mediaMime ? String(data.mediaMime) : undefined,
-          mediaName: data.mediaName ? String(data.mediaName) : undefined,
-          likes: Array.isArray(social.likes) ? social.likes : [],
-          reposts: Array.isArray(social.reposts) ? social.reposts : [],
-          reports: Array.isArray(social.reports) ? social.reports : [],
-          replies: Array.isArray(social.replies) ? social.replies : [],
+          likes: [],
+          reposts: [],
+          reports: [],
+          replies: [],
           timestamp: Number(data.timestamp || Date.now()),
           rev: Number(data.rev || 1),
-          deleted: Boolean(data.deleted),
         });
       });
     } catch (err) { logMeshWarn("gun_sub_feeds", err); }

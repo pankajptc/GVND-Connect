@@ -583,6 +583,22 @@ export class MeshEngine {
     this.emitPersist();
   }
 
+  checkUserOnMesh(tag: string): { exists: boolean; name?: string } {
+    if (sameUid(tag, this.me().globalId)) return { exists: true, name: this.me().name };
+    const live = this.snap.peers.find((p) => sameUid(p.globalId, tag));
+    if (live) return { exists: true, name: live.name };
+    const bridgeHit = (gvndControl as any).isKnownOnMesh?.(tag);
+    if (bridgeHit?.found) return { exists: true, name: bridgeHit.peer?.name };
+    const inContacts = this.contacts.find((c) => sameUid(c.tag, tag));
+    if (inContacts) return { exists: true, name: inContacts.name };
+    try {
+      const dir = JSON.parse(localStorage.getItem("meshnet_known_directory") || "{}");
+      const hit = Object.values(dir).find((d: any) => d?.globalId && sameUid(d.globalId, tag)) as any;
+      if (hit) return { exists: true, name: hit.name };
+    } catch {}
+    return { exists: false };
+  }
+
   deleteChat(tag: string): void {
     const k = this.resolve(tag);
     delete this.chats[k];
@@ -1439,7 +1455,7 @@ private async freshIdentity(): Promise<Identity> {
         : true;
       this.insert(thread, { ...incomingMsg, isDownloaded: !incomingMsg.mediaKey });
       if (incomingMsg.status !== "delivered" && incomingMsg.status !== "read") {
-        gvndControl.ackChatMessage(threadKey, incomingMsg.id, "delivered");
+        gvndControl.ackChatMessage(threadKey, incomingMsg.id, "delivered", incomingMsg.from);
       }
       this.emitPersist();
     });
