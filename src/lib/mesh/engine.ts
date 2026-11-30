@@ -1,3 +1,5 @@
+import { deriveDeterministicUid, buildGlobalId } from "./services/identityService";
+import { canonicalThreadKey, statusRank } from "./services/chatService";
 import { getUnifiedIceServers } from "./services/iceConfig";
 import { isPeerFresh, prunePeerCache } from "./services/presenceService";
 import { putMediaBlob, getMediaObjectUrl } from "./services/mediaService";
@@ -2896,19 +2898,10 @@ private async freshIdentity(): Promise<Identity> {
     if (!cleanHandle || !secret) {
       return { ok: false, globalId: this.me().globalId, err: "Username aur Secret PIN dono dalein." };
     }
-    let h1 = 0x811c9dc5, h2 = 0x01000193;
     const salt = allowCreate ? (crypto.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2))) : "";
-    const seed = cleanHandle + "::gvnd::" + secret + (salt ? "::" + salt : "");
-    for (let i = 0; i < seed.length; i++) {
-      const ch = seed.charCodeAt(i);
-      h1 ^= ch;
-      h1 = Math.imul(h1, 0x01000193);
-      h2 ^= ch ^ (i & 0xff);
-      h2 = Math.imul(h2, 0x85ebca6b);
-    }
-    const uid = ((h1 ^ h2) >>> 0).toString(16).padStart(8, "0").slice(0, 8);
+    const uid = deriveDeterministicUid(cleanHandle, secret, salt);
     const hub = this.me().hub || "mrt";
-    const nextGlobalId = `@${cleanHandle}@${hub}#${uid}`;
+    const nextGlobalId = buildGlobalId(cleanHandle, hub, uid);
     const existingRaw = localStorage.getItem(`meshnet-node:${uid}`);
     const knownDir = JSON.parse(localStorage.getItem("meshnet_known_directory") || "{}");
     const peerCache = JSON.parse(localStorage.getItem("meshnet_peer_cache") || "{}");
@@ -3103,6 +3096,7 @@ private async freshIdentity(): Promise<Identity> {
   }
 
   private async keepMedia(key: string, dataUrl: string, mime: string): Promise<void> {
+    try { const objUrl = await putMediaBlob(key, dataUrl); if (objUrl) this.urls[key] = objUrl; } catch {}
     const blob = dataUrlToBlob(dataUrl);
     // 40000 length ka barrier hatayein taaki badi audio/video/document file memory me ready rahe
     if (dataUrl.startsWith("data:")) this.rawMedia.set(key, dataUrl);

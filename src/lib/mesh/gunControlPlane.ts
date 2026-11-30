@@ -5,7 +5,7 @@ import type { Msg, Post } from "@/lib/mesh/model";
 const NAMESPACE = "gvnd-connect-v1";
 
 class GvndControlPlane {
-  private gun: any = null;
+  private gun: { get: (k: string) => any; opt?: (o: Record<string, unknown>) => void } | null = null;
   private peers = new Set<string>();
   private subscribedThreads = new Set<string>();
   private lastAnnounce = 0;
