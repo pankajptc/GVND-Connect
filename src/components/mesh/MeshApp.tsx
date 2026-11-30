@@ -156,6 +156,12 @@ function Shell({ snap, eng }: { snap: Snap; eng: MeshEngine }) {
   const chatOpen = tab === "chats" && Boolean(chatTag);
 
   function openChat(tag: string) {
+    if (tag.startsWith("@") && tag.includes("#")) {
+      const existing = snap.contacts.find((c) => sameUid(c.tag, tag));
+      if (existing && !existing.tag.startsWith("@")) {
+        eng.saveContact(existing.name, tag);
+      }
+    }
     setTab("chats");
     setChatTag(tag);
     setDeckPost(null);
@@ -244,7 +250,7 @@ function Shell({ snap, eng }: { snap: Snap; eng: MeshEngine }) {
           })}
         </nav>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {tab === "chats" && <ChatList snap={snap} onOpen={openChat} />}
+          {tab === "chats" && <ChatList snap={snap} eng={eng} onOpen={openChat} />}
           {tab === "feeds" && (
             <FeedList snap={snap} eng={eng} onOpen={openPost} onChat={openChat} />
           )}
@@ -352,7 +358,7 @@ function Shell({ snap, eng }: { snap: Snap; eng: MeshEngine }) {
   );
 }
 
-function ChatList({ snap, onOpen }: { snap: Snap; onOpen: (tag: string) => void }) {
+function ChatList({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine; onOpen: (tag: string) => void }) {
   const byUid = new Map<string, string>();
   for (const k of Object.keys(snap.chats)) byUid.set(uidOf(k) || k, k);
   for (const peer of snap.peers) {
@@ -378,8 +384,8 @@ function ChatList({ snap, onOpen }: { snap: Snap; onOpen: (tag: string) => void 
         const online = snap.peers.some((p) => sameUid(p.globalId, row.tag) || p.globalId === row.tag);
         const preview = previewText(row.last);
         return (
-          <li key={row.tag}>
-            <button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-elevated" onClick={() => onOpen(row.tag)}>
+          <li key={row.tag} className="flex items-center pr-2 hover:bg-elevated">
+            <button type="button" className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left" onClick={() => onOpen(row.tag)}>
               <Avatar
                 name={nameOf(snap, row.tag)}
                 online={online}
@@ -418,6 +424,20 @@ function ChatList({ snap, onOpen }: { snap: Snap; onOpen: (tag: string) => void 
                   )}
                 </span>
               </span>
+            </button>
+            <button
+              type="button"
+              title="Delete chat"
+              aria-label="Delete chat"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (window.confirm(`${nameOf(snap, row.tag)} ko chat list se delete karein?`)) {
+                  (eng as any).deleteChat(row.tag);
+                }
+              }}
+              className="grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-danger/15 hover:text-danger"
+            >
+              <Trash2 className="size-4" />
             </button>
           </li>
         );
@@ -1272,6 +1292,7 @@ function ChatPane({
 
       <div className="flex gap-2 px-3 pb-3 text-xs text-muted">
         <button type="button" onClick={() => { if (window.confirm("Is chat ka history delete karein?")) eng.clearThread(key); }}>Clear chat</button>
+        <button type="button" className="text-danger" onClick={() => { if (window.confirm("Is user ko chat list se permanently delete karein?")) { (eng as any).deleteChat(key); onBack(); } }}>Delete chat</button>
         {!isGroupId(key) && <button type="button" onClick={() => eng.toggleBlock(key)}>{blocked ? "Unblock" : "Block"}</button>}
         {!isGroupId(key) && <button type="button" className="text-amber-400" onClick={() => { if (window.confirm("Is peer ko spam/fake report karein? High-trust report par turant Trust Score girega.")) (eng as any).reportPeerNode(key); }}>Report node</button>}
         {group && <button type="button" onClick={() => eng.leaveGroup(group.id)}>Leave group</button>}

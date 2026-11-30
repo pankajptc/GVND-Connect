@@ -1,3 +1,4 @@
+import Gun from "gun";
 import type { Msg, Post } from "@/lib/mesh/model";
 
 const NAMESPACE = "gvnd-connect-v1";
@@ -28,8 +29,9 @@ class GvndControlPlane {
             }
           }
         } catch {}
-        if ((window as any).Gun) {
-          this.gun = (window as any).Gun({
+        const GunCtor = (window as any).Gun || Gun;
+        if (GunCtor) {
+          this.gun = GunCtor({
             peers: Array.from(this.peers),
             localStorage: false,
             radisk: true,

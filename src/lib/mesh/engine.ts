@@ -577,6 +577,26 @@ export class MeshEngine {
     this.emitPersist();
   }
 
+  deleteChat(tag: string): void {
+    const k = this.resolve(tag);
+    delete this.chats[k];
+    delete this.chats[tag];
+    for (const key of Object.keys(this.chats)) {
+      if (sameUid(key, tag)) delete this.chats[key];
+    }
+    this.contacts = this.contacts.filter((c) => !sameUid(c.tag, tag) && c.tag !== tag);
+    try {
+      const pCache = JSON.parse(localStorage.getItem("meshnet_peer_cache") || "{}");
+      const u = uidOf(tag);
+      delete pCache[u];
+      delete pCache[tag];
+      localStorage.setItem("meshnet_peer_cache", JSON.stringify(pCache));
+    } catch {}
+    if (this.viewing && sameUid(this.viewing, tag)) this.viewing = null;
+    this.emitPersist();
+    this.toast("Chat list se delete ho gaya.");
+  }
+
   clearThread(thread: string): void {
     const key = this.resolve(thread);
     const next = { ...this.chats };
