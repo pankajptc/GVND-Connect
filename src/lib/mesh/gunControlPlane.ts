@@ -1,3 +1,4 @@
+import { logMeshWarn } from "./services/logger";
 import Gun from "gun";
 import type { Msg, Post } from "@/lib/mesh/model";
 
@@ -28,7 +29,7 @@ class GvndControlPlane {
               if (typeof r === "string" && r.startsWith("http")) this.peers.add(r.trim());
             }
           }
-        } catch {}
+        } catch (err) { logMeshWarn("gun", err); }
         const GunCtor = (window as any).Gun || Gun;
         if (GunCtor) {
           this.gun = GunCtor({
@@ -38,7 +39,7 @@ class GvndControlPlane {
           });
         }
       }
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public addMeshPeers(nodeUrls: string[]) {
@@ -54,7 +55,7 @@ class GvndControlPlane {
       if (added && this.gun?.opt) {
         this.gun.opt({ peers: Array.from(this.peers) });
       }
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public announcePeer(peer: { globalId: string; name: string; bio?: string; avatarUrl?: string }) {
@@ -69,7 +70,7 @@ class GvndControlPlane {
         avatarUrl: peer.avatarUrl || "",
         lastSeen: Date.now(),
       });
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public subscribePeers(
@@ -88,7 +89,7 @@ class GvndControlPlane {
           lastSeen: Number(data.lastSeen || 0),
         });
       });
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public putChatMessage(threadKey: string, msg: Msg) {
@@ -115,14 +116,14 @@ class GvndControlPlane {
           groupMeta: msg.groupMeta || null,
         }),
       });
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public ackChatMessage(threadKey: string, msgId: string, status: "delivered" | "read" = "delivered") {
     try {
       if (!threadKey || !msgId) return;
       this.gun?.get(NAMESPACE).get("threads").get(threadKey).get(msgId).put({ status });
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public subscribeAllThreads(onMsg: (threadKey: string, msg: Msg) => void) {
@@ -133,7 +134,7 @@ class GvndControlPlane {
         this.gun?.get(NAMESPACE).get("threads").get(threadKey).map().on((data: any) => {
           if (!data || !data.id || !data.from) return;
           let extra: any = {};
-          try { if (data.metaJson) extra = JSON.parse(String(data.metaJson)); } catch {}
+          try { if (data.metaJson) extra = JSON.parse(String(data.metaJson)); } catch (err) { logMeshWarn("gun", err); }
           onMsg(threadKey, {
             id: String(data.id),
             from: String(data.from),
@@ -156,7 +157,7 @@ class GvndControlPlane {
           });
         });
       });
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public putFeedPost(hub: string, post: Post) {
@@ -181,7 +182,7 @@ class GvndControlPlane {
           replies: post.replies || [],
         }),
       });
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 
   public subscribeFeeds(hub: string, onPost: (post: Post) => void) {
@@ -189,7 +190,7 @@ class GvndControlPlane {
       this.gun?.get(NAMESPACE).get("feeds").get(hub).map().on((data: any) => {
         if (!data || !data.id) return;
         let social: any = {};
-        try { if (data.socialJson) social = JSON.parse(String(data.socialJson)); } catch {}
+        try { if (data.socialJson) social = JSON.parse(String(data.socialJson)); } catch (err) { logMeshWarn("gun", err); }
         onPost({
           id: String(data.id),
           author: String(data.author || "Peer"),
@@ -209,7 +210,7 @@ class GvndControlPlane {
           deleted: Boolean(data.deleted),
         });
       });
-    } catch {}
+    } catch (err) { logMeshWarn("gun", err); }
   }
 }
 

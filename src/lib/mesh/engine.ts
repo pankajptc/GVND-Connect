@@ -1,3 +1,6 @@
+import { getUnifiedIceServers } from "./services/iceConfig";
+import { isPeerFresh, prunePeerCache } from "./services/presenceService";
+import { putMediaBlob, getMediaObjectUrl } from "./services/mediaService";
 import { P2PRoom } from "@/lib/multiplayer";
 import { gvndControl } from "@/lib/mesh/gunControlPlane";
 import { getLanDiscoveredNodes } from "@/lib/mesh/nativeBridge";
@@ -158,6 +161,7 @@ export class MeshEngine {
     this.refs += 1;
     if (this.refs > 1) return;
     if (!this.hydrated) await this.hydrate();
+    prunePeerCache(200);
     this.openTransports();
   }
 
@@ -1394,7 +1398,7 @@ private async freshIdentity(): Promise<Identity> {
       const uid = uidOf(p.globalId);
       const prev = this.presence.get(uid);
       const seenAt = Number(p.lastSeen || 0);
-      if (!seenAt || Date.now() - seenAt > 25000) return;
+      if (!isPeerFresh(seenAt, 25000)) return;
       const freshAt = seenAt;
       const isGeneric = !p.name || p.name.startsWith("Peer ") || p.name === "GVND Peer";
       const resolvedName = !isGeneric ? p.name : (prev?.name || p.name || "Peer");
@@ -2815,18 +2819,7 @@ private async freshIdentity(): Promise<Identity> {
   }
 
   private makePc(peer: string, callId: string): RTCPeerConnection {
-    const pc = new RTCPeerConnection({ iceServers: (() => {
-      const base: RTCIceServer[] = [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:stun.cloudflare.com:3478" }
-      ];
-      try {
-        const customTurn = JSON.parse(localStorage.getItem("gvnd_turn_config") || "null");
-        if (customTurn?.urls) base.push(customTurn);
-      } catch {}
-      return base;
-    })() });
+    const pc = new RTCPeerConnection({ iceServers: getUnifiedIceServers() });
     pc.onicecandidate = (event) => {
       if (!event.candidate) return;
       void this.wireCall(peer, { action: "ice", callId, candidate: event.candidate.toJSON() });
