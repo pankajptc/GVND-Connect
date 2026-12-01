@@ -65,6 +65,8 @@ class WssMeshBridge {
           this.subscribe("gvnd/v1/rtc/#");
           this.subscribe("gvnd/v1/inbox/#");
           this.subscribe("gvnd/v1/typing/#");
+          this.subscribe("gvnd/v1/chunk/#");
+          this.subscribe("gvnd/v1/req/#");
           if (this.pingTimer) clearInterval(this.pingTimer);
           this.pingTimer = window.setInterval(() => {
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
@@ -130,6 +132,8 @@ class GvndControlPlane {
   private msgCallbacks: Array<(threadKey: string, msg: any) => void> = [];
   private rtcCallbacks: Array<(from: string, fromName: string, body: any) => void> = [];
   private typingCallbacks: Array<(from: string, to: string, typing: boolean) => void> = [];
+  private chunkCallbacks: Array<(pkt: any) => void> = [];
+  private reqCallbacks: Array<(pkt: any) => void> = [];
   private seenDirectory = new Map<string, { globalId: string; name: string; lastSeen: number }>();
 
   constructor() {
@@ -176,6 +180,10 @@ class GvndControlPlane {
               for (const cb of this.rtcCallbacks) cb(String(data.from || ""), String(data.fromName || ""), data);
             } else if (topic.startsWith("gvnd/v1/typing/") && data?.from && data?.to) {
               for (const cb of this.typingCallbacks) cb(String(data.from), String(data.to), Boolean(data.typing));
+            } else if (topic.startsWith("gvnd/v1/chunk/") && data?.fileId) {
+              for (const cb of this.chunkCallbacks) cb(data);
+            } else if (topic.startsWith("gvnd/v1/req/") && data?.fileId) {
+              for (const cb of this.reqCallbacks) cb(data);
             }
           } catch {}
         });
@@ -300,6 +308,25 @@ class GvndControlPlane {
         });
       });
     } catch (err) { logMeshWarn("gun_sub_threads", err); }
+  }
+
+  public publishChunk(to: string, chunk: any) {
+    try {
+      const uid = String(to || "").split("#").pop()?.toLowerCase() || "all";
+      this.bridge?.publish(`gvnd/v1/chunk/${uid}`, JSON.stringify(chunk));
+    } catch (err) { logMeshWarn("chunk_pub", err); }
+  }
+
+  public requestFileChunks(to: string, req: { fileId: string; msgId: string; from: string }) {
+    try {
+      const uid = String(to || "").split("#").pop()?.toLowerCase() || "all";
+      this.bridge?.publish(`gvnd/v1/req/${uid}`, JSON.stringify(req));
+    } catch (err) { logMeshWarn("req_pub", err); }
+  }
+
+  public subscribeMediaTransfer(onChunk: (c: any) => void, onReq: (r: any) => void) {
+    this.chunkCallbacks.push(onChunk);
+    this.reqCallbacks.push(onReq);
   }
 
   public publishTyping(from: string, to: string, typing: boolean) {

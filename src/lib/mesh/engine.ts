@@ -416,6 +416,13 @@ export class MeshEngine {
 
   // Receiver Download: Pehle local SHA-256 cache check karega -> Nahi mila to Sender + Mesh Swarm se fetch karega
   async requestMediaDownload(msgId: string, isResume = false): Promise<void> {
+    for (const [th, list] of Object.entries(this.chats)) {
+      const m = list.find((x) => x.id === msgId);
+      if (m?.mediaKey) {
+        (gvndControl as any).requestFileChunks?.(m.from, { fileId: m.mediaKey, msgId: m.id, from: this.me().globalId });
+        break;
+      }
+    }
     for (const [, list] of Object.entries(this.chats)) {
       const m = list.find((msg) => msg.id === msgId);
       if (m && m.mediaKey && !m.isDownloaded) {
@@ -678,6 +685,10 @@ export class MeshEngine {
   }
 
   saveContact(name: string, tag: string): string | null {
+    if (tag && !tag.trim().startsWith("@") && !isGroupId(tag.trim())) {
+      const pMatch = this.snap.peers.find((p) => sameUid(p.globalId, tag.trim()));
+      tag = pMatch?.globalId || `@peer@${this.me().hub || "mrt"}#${uidOf(tag.trim())}`;
+    }
     const cleanTag = tag.trim();
     const cleanName = name.trim();
     if (!cleanName || (!cleanTag.startsWith("phone:") && !tagOk(cleanTag))) return "Naam aur sahi global tag dono chahiye.";
@@ -980,7 +991,7 @@ export class MeshEngine {
     if (opts.dialer) {
       if (!opts.pin || opts.pin.trim().length < 4) return "4 digit calling PIN chahiye.";
     } else if (!this.isContact(target)) {
-      return "Ye saved contact nahi hai. Calls tab se PIN ke saath dial karo.";
+      this.saveContact(this.nameOf(target), target);
     }
     if (!this.isOnline(target)) return "Peer filhal offline hai.";
     const targetPeer = this.presence.get(uidOf(target));
@@ -1502,10 +1513,24 @@ private async freshIdentity(): Promise<Identity> {
       const hasBlob = incomingMsg.mediaKey
         ? Boolean(this.urls[incomingMsg.mediaKey] || this.rawMedia.has(incomingMsg.mediaKey))
         : true;
-      const inserted = this.insert(thread, { ...incomingMsg, isDownloaded: !incomingMsg.mediaKey });
+      const hasMedia = Boolean(incomingMsg.mediaKey);
+      const cleanIncoming = {
+        ...incomingMsg,
+        transferProgress: undefined,
+        isDownloaded: !hasMedia,
+      };
+      const inserted = this.insert(thread, cleanIncoming);
       if (inserted) {
         playMessageBell();
         try {
+          if (typeof document !== "undefined" && document.hidden) {
+            try {
+              (window as any).AndroidBridge?.showNotification?.(
+                this.nameOf(incomingMsg.from) || "GVND Connect",
+                incomingMsg.content || (incomingMsg.mediaName ? `📎 ${incomingMsg.mediaName}` : "Naya message aaya hai")
+              );
+            } catch {}
+          }
           if (typeof document !== "undefined" && document.hidden && "Notification" in window) {
             const title = this.nameOf(incomingMsg.from) || "GVND Connect";
             const body = incomingMsg.content || "Naya message aaya hai";
@@ -1530,6 +1555,20 @@ private async freshIdentity(): Promise<Identity> {
       if (sameUid(from, this.me().globalId)) return;
       void this.acceptCallSignal(from, fromName, pkt.body);
     });
+
+    (gvndControl as any).subscribeMediaTransfer?.(
+      (chunk: any) => {
+        if (!chunk?.fileId) return;
+        void this.acceptChunk(chunk);
+      },
+      (req: any) => {
+        if (!req?.fileId || !req?.from) return;
+        const raw = this.rawMedia.get(req.fileId);
+        if (raw) {
+          void this.deliverChunked(req.from, req.fileId, "media", "application/octet-stream", raw, req.msgId);
+        }
+      }
+    );
 
     gvndControl.subscribeFeeds(this.me().hub, (remotePost) => {
       this.acceptPost(tidyPost(remotePost), false);
@@ -2621,6 +2660,7 @@ private async freshIdentity(): Promise<Identity> {
       };
 
       await this.ship(env, [{ uid: uidOf(to), mail: false }]);
+      (gvndControl as any).publishChunk?.(to, chunkPayload);
 
       if (targetMsgId && (i % 2 === 0 || i === total - 1)) {
         const percent = Math.round(((i + 1) / total) * 100);
