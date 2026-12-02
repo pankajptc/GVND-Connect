@@ -219,7 +219,7 @@ class GvndControlPlane {
 
   public announcePeer(peer: { globalId: string; name: string; bio?: string; avatarUrl?: string }) {
     try {
-      if (Date.now() - this.lastAnnounce < 4000) return;
+      if (Date.now() - this.lastAnnounce < 2000) return;
       this.lastAnnounce = Date.now();
       const now = Date.now();
       const payload = {
@@ -244,7 +244,7 @@ class GvndControlPlane {
       this.gun?.get(NAMESPACE).get("peers").map().on((data: any) => {
         if (!data || !data.globalId || data.app !== "GVND_CONNECT_2026") return;
         const seenAt = Number(data.lastSeen || 0);
-        if (!seenAt || Date.now() - seenAt > 35000) return;
+        if (!seenAt || Date.now() - seenAt > 75000) return;
         const p = {
           globalId: String(data.globalId),
           name: String(data.name || "GVND Peer"),

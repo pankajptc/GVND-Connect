@@ -1476,7 +1476,7 @@ private async freshIdentity(): Promise<Identity> {
       const uid = uidOf(p.globalId);
       const prev = this.presence.get(uid);
       const seenAt = Number(p.lastSeen || 0);
-      if (!isPeerFresh(seenAt, 25000)) return;
+      if (!isPeerFresh(seenAt, 75000)) return;
       const freshAt = seenAt;
       const isGeneric = !p.name || p.name.startsWith("Peer ") || p.name === "GVND Peer";
       const resolvedName = !isGeneric ? p.name : (prev?.name || p.name || "Peer");
@@ -1523,7 +1523,7 @@ private async freshIdentity(): Promise<Identity> {
       if (inserted) {
         playMessageBell();
         try {
-          if (typeof document !== "undefined" && document.hidden) {
+          if (typeof document !== "undefined" && (document.hidden || !this.viewing || !sameUid(this.viewing, thread))) {
             try {
               (window as any).AndroidBridge?.showNotification?.(
                 this.nameOf(incomingMsg.from) || "GVND Connect",
@@ -1563,9 +1563,36 @@ private async freshIdentity(): Promise<Identity> {
       },
       (req: any) => {
         if (!req?.fileId || !req?.from) return;
-        const raw = this.rawMedia.get(req.fileId);
+        const raw = this.rawMedia.get(req.fileId) || this.urls[req.fileId];
         if (raw) {
-          void this.deliverChunked(req.from, req.fileId, "media", "application/octet-stream", raw, req.msgId);
+          if (raw.startsWith("blob:")) {
+            void fetch(raw).then((r) => r.blob()).then((b) => {
+              const fr = new FileReader();
+              fr.onload = () => {
+                if (typeof fr.result === "string") {
+                  this.rawMedia.set(req.fileId, fr.result);
+                  void this.deliverChunked(req.from, req.fileId, "media", b.type || "application/octet-stream", fr.result, req.msgId);
+                }
+              };
+              fr.readAsDataURL(b);
+            }).catch(() => {});
+          } else {
+            void this.deliverChunked(req.from, req.fileId, "media", "application/octet-stream", raw, req.msgId);
+          }
+        } else {
+          void getMediaObjectUrl(req.fileId).then((objUrl) => {
+            if (!objUrl) return;
+            void fetch(objUrl).then((r) => r.blob()).then((b) => {
+              const fr = new FileReader();
+              fr.onload = () => {
+                if (typeof fr.result === "string") {
+                  this.rawMedia.set(req.fileId, fr.result);
+                  void this.deliverChunked(req.from, req.fileId, "media", b.type || "application/octet-stream", fr.result, req.msgId);
+                }
+              };
+              fr.readAsDataURL(b);
+            }).catch(() => {});
+          });
         }
       }
     );

@@ -1,4 +1,10 @@
 package com.gvnd.connect;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.os.Build;
+import androidx.core.app.NotificationCompat;
 
 import android.Manifest;
 import android.content.ContentResolver;
@@ -77,11 +83,7 @@ public class MainActivity extends BridgeActivity {
                         Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
                         intent.addCategory(Intent.CATEGORY_OPENABLE);
                         String[] accepts = params != null ? params.getAcceptTypes() : null;
-                        if (accepts != null && accepts.length > 0 && accepts[0] != null && accepts[0].startsWith("image/")) {
-                            intent.setType("image/*");
-                        } else {
-                            intent.setType("*/*");
-                        }
+                        intent.setType("*/*");
                         startActivityForResult(Intent.createChooser(intent, "Choose File"), FILE_CHOOSER_REQ);
                         return true;
                     }
@@ -329,6 +331,29 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class WebAppInterface {
+        @JavascriptInterface
+        public void showNotification(String title, String body) {
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                String chId = "gvnd_connect_alerts";
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    NotificationChannel ch = new NotificationChannel(chId, "GVND Connect Notifications", NotificationManager.IMPORTANCE_HIGH);
+                    ch.enableVibration(true);
+                    nm.createNotificationChannel(ch);
+                }
+                Intent intent = new Intent(MainActivity.this, MainActivity.class);
+                intent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                PendingIntent pi = PendingIntent.getActivity(MainActivity.this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                NotificationCompat.Builder nb = new NotificationCompat.Builder(MainActivity.this, chId)
+                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setContentTitle(title != null ? title : "GVND Connect")
+                    .setContentText(body != null ? body : "New message")
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi);
+                nm.notify((int) (System.currentTimeMillis() & 0xffff), nb.build());
+            } catch (Exception ignored) {}
+        }
         @JavascriptInterface
     public String getHostUrl() {
         try {
