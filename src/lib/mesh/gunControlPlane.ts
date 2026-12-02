@@ -277,8 +277,23 @@ class GvndControlPlane {
         content: msg.content || "",
         timestamp: msg.timestamp,
         status: msg.status,
+        mediaKey: msg.mediaKey || "",
+        mediaName: msg.mediaName || "",
+        mediaMime: msg.mediaMime || "",
+        mediaThumb: msg.mediaThumb || "",
+        mediaSize: msg.mediaSize || 0,
       });
     } catch (err) { logMeshWarn("gun_put_msg", err); }
+  }
+
+  public purgeRetainedInbox(myUid: string, msgIds: string[]) {
+    try {
+      const cleanUid = String(myUid || "").split("#").pop()?.toLowerCase();
+      if (!cleanUid) return;
+      for (const id of msgIds) {
+        if (id) this.bridge?.publish(`gvnd/v1/inbox/${cleanUid}/${id}`, "", true);
+      }
+    } catch {}
   }
 
   public ackChatMessage(threadKey: string, msgId: string, status: "delivered" | "read" = "delivered", origFrom?: string) {

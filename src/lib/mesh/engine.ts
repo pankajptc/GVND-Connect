@@ -218,6 +218,32 @@ export class MeshEngine {
     });
   }
 
+  private async makeVideoThumb(file: File): Promise<string> {
+    return new Promise((resolve) => {
+      try {
+        const url = URL.createObjectURL(file);
+        const video = document.createElement("video");
+        video.src = url;
+        video.muted = true;
+        video.playsInline = true;
+        video.currentTime = 0.5;
+        video.onloadeddata = () => {
+          try {
+            const canvas = document.createElement("canvas");
+            canvas.width = 160;
+            canvas.height = Math.max(90, Math.round((video.videoHeight / Math.max(1, video.videoWidth)) * 160));
+            const ctx = canvas.getContext("2d");
+            ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const thumb = canvas.toDataURL("image/jpeg", 0.6);
+            URL.revokeObjectURL(url);
+            resolve(thumb);
+          } catch { URL.revokeObjectURL(url); resolve(""); }
+        };
+        video.onerror = () => { URL.revokeObjectURL(url); resolve(""); };
+      } catch { resolve(""); }
+    });
+  }
+
   async sendFile(to: string, file: File): Promise<void> {
     if (file.size > 104857600) {
       this.toast("File 100MB se badi hai. Max 100MB allow hai.");
@@ -252,6 +278,9 @@ export class MeshEngine {
       transferProgress: 5,
       ttl: 4,
     };
+    if (mime.startsWith("video/")) {
+      draftMsg.mediaThumb = await this.makeVideoThumb(file);
+    }
     this.insert(this.resolve(to), draftMsg);
     this.emit();
     logStep("1_draft_inserted", `${mime} (${(file.size / 1024 / 1024).toFixed(2)} MB)`);
@@ -640,6 +669,8 @@ export class MeshEngine {
   }
 
   deleteChat(tag: string): void {
+    const oldIds = (this.chats[this.resolve(tag)] || []).map((m) => m.id);
+    if (oldIds.length) this.markPurgedMsgs(oldIds);
     const k = this.resolve(tag);
     delete this.chats[k];
     delete this.chats[tag];
@@ -660,6 +691,8 @@ export class MeshEngine {
   }
 
   clearThread(thread: string): void {
+    const oldIds = (this.chats[this.resolve(thread)] || []).map((m) => m.id);
+    if (oldIds.length) this.markPurgedMsgs(oldIds);
     const key = this.resolve(thread);
     const next = { ...this.chats };
     delete next[key];
@@ -1525,9 +1558,18 @@ private async freshIdentity(): Promise<Identity> {
         try {
           if (typeof document !== "undefined" && (document.hidden || !this.viewing || !sameUid(this.viewing, thread))) {
             try {
+              const senderPeer = this.snap.peers.find((p) => sameUid(p.globalId, incomingMsg.from));
+              const senderAvatar = (senderPeer as any)?.avatarUrl || (() => {
+                try {
+                  const c = JSON.parse(localStorage.getItem("meshnet_peer_cache") || "{}");
+                  const hit = Object.entries(c).find(([k]) => sameUid(k, incomingMsg.from));
+                  return (hit?.[1] as any)?.avatarUrl || "";
+                } catch { return ""; }
+              })();
               (window as any).AndroidBridge?.showNotification?.(
                 this.nameOf(incomingMsg.from) || "GVND Connect",
-                incomingMsg.content || (incomingMsg.mediaName ? `📎 ${incomingMsg.mediaName}` : "Naya message aaya hai")
+                incomingMsg.content || (incomingMsg.mediaName ? `📎 ${incomingMsg.mediaName}` : "Naya message aaya hai"),
+                senderAvatar
               );
             } catch {}
           }
@@ -3257,7 +3299,24 @@ private async freshIdentity(): Promise<Identity> {
     if (this.viewing && sameUid(this.viewing, tag)) this.viewing = tag;
   }
 
+  private isPurgedMsg(id: string): boolean {
+    try {
+      const set = new Set<string>(JSON.parse(localStorage.getItem("gvnd_purged_msg_ids") || "[]"));
+      return set.has(id);
+    } catch { return false; }
+  }
+
+  private markPurgedMsgs(ids: string[]): void {
+    try {
+      const prev: string[] = JSON.parse(localStorage.getItem("gvnd_purged_msg_ids") || "[]");
+      const merged = Array.from(new Set([...prev, ...ids])).slice(-2000);
+      localStorage.setItem("gvnd_purged_msg_ids", JSON.stringify(merged));
+      (gvndControl as any).purgeRetainedInbox?.(uidOf(this.me().globalId), ids);
+    } catch {}
+  }
+
   private insert(thread: string, msg: Msg): boolean {
+    if (this.isPurgedMsg(msg.id)) return false;
     if (msg?.id && this.deletedForMe.has(msg.id)) return false;
     const k = uidOf(thread) || thread;
     const prev = this.chats[k] || this.chats[thread] || [];

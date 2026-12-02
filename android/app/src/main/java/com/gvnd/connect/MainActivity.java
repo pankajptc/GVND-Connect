@@ -1,4 +1,12 @@
 package com.gvnd.connect;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
+import android.util.Base64;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -332,7 +340,7 @@ public class MainActivity extends BridgeActivity {
 
     public class WebAppInterface {
         @JavascriptInterface
-        public void showNotification(String title, String body) {
+        public void showNotification(String title, String body, String avatarDataUrl) {
             try {
                 NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 String chId = "gvnd_connect_alerts";
@@ -351,6 +359,24 @@ public class MainActivity extends BridgeActivity {
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setAutoCancel(true)
                     .setContentIntent(pi);
+                if (avatarDataUrl != null && avatarDataUrl.contains(",")) {
+                    try {
+                        byte[] raw = Base64.decode(avatarDataUrl.substring(avatarDataUrl.indexOf(",") + 1), Base64.DEFAULT);
+                        Bitmap src = BitmapFactory.decodeByteArray(raw, 0, raw.length);
+                        if (src != null) {
+                            int sz = 128;
+                            Bitmap scaled = Bitmap.createScaledBitmap(src, sz, sz, true);
+                            Bitmap out = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
+                            Canvas canvas = new Canvas(out);
+                            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                            Rect rect = new Rect(0, 0, sz, sz);
+                            canvas.drawCircle(sz / 2f, sz / 2f, sz / 2f, paint);
+                            paint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC_IN));
+                            canvas.drawBitmap(scaled, rect, rect, paint);
+                            nb.setLargeIcon(out);
+                        }
+                    } catch (Exception ignored) {}
+                }
                 nm.notify((int) (System.currentTimeMillis() & 0xffff), nb.build());
             } catch (Exception ignored) {}
         }
