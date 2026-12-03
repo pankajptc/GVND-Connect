@@ -220,27 +220,43 @@ export class MeshEngine {
 
   private async makeVideoThumb(file: File): Promise<string> {
     return new Promise((resolve) => {
-      try {
-        const url = URL.createObjectURL(file);
-        const video = document.createElement("video");
-        video.src = url;
-        video.muted = true;
-        video.playsInline = true;
-        video.currentTime = 0.5;
-        video.onseeked = () => {
+      let done = false;
+      const url = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      video.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:160px;height:120px;opacity:0;pointer-events:none;";
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.src = url;
+      const finish = (res: string) => {
+        if (done) return;
+        done = true;
+        try { video.pause(); video.removeAttribute("src"); video.load(); video.remove(); } catch {}
+        URL.revokeObjectURL(url);
+        resolve(res);
+      };
+      const capture = () => {
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
           try {
             const canvas = document.createElement("canvas");
             canvas.width = 160;
-            canvas.height = Math.max(90, Math.round((video.videoHeight / Math.max(1, video.videoWidth)) * 160));
+            canvas.height = Math.max(90, Math.round((video.videoHeight / video.videoWidth) * 160));
             const ctx = canvas.getContext("2d");
             ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const thumb = canvas.toDataURL("image/jpeg", 0.6);
-            URL.revokeObjectURL(url);
-            resolve(thumb);
-          } catch { URL.revokeObjectURL(url); resolve(""); }
-        };
-        video.onerror = () => { URL.revokeObjectURL(url); resolve(""); };
-      } catch { resolve(""); }
+            const thumb = canvas.toDataURL("image/jpeg", 0.65);
+            if (thumb.length > 200) { finish(thumb); return; }
+          } catch {}
+        }
+      };
+      video.onloadeddata = () => {
+        try { video.currentTime = Math.min(0.4, (video.duration || 1) / 2); } catch {}
+        void video.play().catch(() => {});
+      };
+      video.onseeked = capture;
+      video.ontimeupdate = capture;
+      video.onerror = () => finish("");
+      document.body.appendChild(video);
+      setTimeout(() => { capture(); finish(""); }, 2500);
     });
   }
 
@@ -1509,7 +1525,7 @@ private async freshIdentity(): Promise<Identity> {
       const uid = uidOf(p.globalId);
       const prev = this.presence.get(uid);
       const seenAt = Number(p.lastSeen || 0);
-      if (!isPeerFresh(seenAt, 75000)) return;
+      if (!isPeerFresh(seenAt, 18000)) return;
       const freshAt = seenAt;
       const isGeneric = !p.name || p.name.startsWith("Peer ") || p.name === "GVND Peer";
       const resolvedName = !isGeneric ? p.name : (prev?.name || p.name || "Peer");

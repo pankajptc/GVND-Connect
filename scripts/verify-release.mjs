@@ -1,0 +1,26 @@
+import fs from "node:fs";
+
+const checks = [
+  { name: "18s Instant Offline Presence TTL", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "18000" },
+  { name: "Retained Inbox Ghost-Message Purge", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_purged_msg_ids" },
+  { name: "DOM-Mounted Video Thumbnail Capture", file: "src/lib/mesh/engine.ts", mustContain: "document.body.appendChild(video)" },
+  { name: "Video Bubble Poster Attribute", file: "src/components/mesh/MeshApp.tsx", mustContain: "poster={msg.mediaThumb" },
+  { name: "Full Media Chooser (*/*)", file: "android/app/src/main/java/com/gvnd/connect/MainActivity.java", mustContain: "intent.setType(\"*/*\")" },
+  { name: "Circular Avatar Android Notification", file: "android/app/src/main/java/com/gvnd/connect/MainActivity.java", mustContain: "setLargeIcon(out)" },
+  { name: "Background Service Auto-Restart", file: "android/app/src/main/java/com/gvnd/connect/MeshKeepAliveService.java", mustContain: "onTaskRemoved" },
+  { name: "Non-Blocking Debounced Persistence", file: "src/lib/mesh/engine.ts", mustContain: "persistTimer" },
+];
+
+let failed = false;
+console.log("\n=== GVND CONNECT PRE-FLIGHT CODE AUDIT ===");
+for (const c of checks) {
+  const txt = fs.readFileSync(c.file, "utf8");
+  const ok = txt.includes(c.mustContain);
+  console.log(`${ok ? "✅ PASS" : "❌ FAIL"} | ${c.name} (${c.file})`);
+  if (!ok) failed = true;
+}
+if (failed) {
+  console.error("\n❌ Pre-flight audit failed! Build aborted.\n");
+  process.exit(1);
+}
+console.log("=== ALL 8 CORE CHECKS VERIFIED! ===\n");

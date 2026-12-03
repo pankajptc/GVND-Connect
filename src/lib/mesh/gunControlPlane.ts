@@ -223,6 +223,13 @@ class GvndControlPlane {
     } catch (err) { logMeshWarn("gun_add_peers", err); }
   }
 
+  public announceOffline(globalId: string) {
+    try {
+      const payload = { app: "GVND_CONNECT_2026", globalId, name: "", lastSeen: 0, offline: true };
+      this.bridge?.publish("gvnd/v1/presence", JSON.stringify(payload));
+    } catch {}
+  }
+
   public announcePeer(peer: { globalId: string; name: string; bio?: string; avatarUrl?: string }) {
     try {
       if (Date.now() - this.lastAnnounce < 2000) return;
@@ -250,7 +257,7 @@ class GvndControlPlane {
       this.gun?.get(NAMESPACE).get("peers").map().on((data: any) => {
         if (!data || !data.globalId || data.app !== "GVND_CONNECT_2026") return;
         const seenAt = Number(data.lastSeen || 0);
-        if (!seenAt || Date.now() - seenAt > 75000) return;
+        if (data.offline || !seenAt || Date.now() - seenAt > 18000) return;
         const p = {
           globalId: String(data.globalId),
           name: String(data.name || "GVND Peer"),

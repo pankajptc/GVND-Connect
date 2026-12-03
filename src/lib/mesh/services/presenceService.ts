@@ -1,6 +1,6 @@
 import { sameUid, uidOf } from "../model";
 
-export function isPeerFresh(lastSeen: number, ttlMs = 75000): boolean {
+export function isPeerFresh(lastSeen: number, ttlMs = 18000): boolean {
   return Boolean(lastSeen) && Date.now() - lastSeen <= ttlMs;
 }
 
