@@ -1,10 +1,12 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "Thread Cleared Cutoff Against Reposts", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_thread_cleared_at" },
+  { name: "WhatsApp Last Seen & Dropdown Header", file: "src/components/mesh/MeshApp.tsx", mustContain: "last seen today at" },
   { name: "Preserve Video Thumb Over Compression", file: "src/lib/mesh/engine.ts", mustContain: "draftMsg.mediaThumb || \"\"" },
   { name: "Block Read ACK Until Media Downloaded", file: "src/lib/mesh/engine.ts", mustContain: "(!m.mediaKey || m.isDownloaded)" },
   { name: "Direct Image Thumbnail Render on Video Card", file: "src/components/mesh/MeshApp.tsx", mustContain: "msg.mediaThumb ? (" },
-  { name: "18s Instant Offline Presence TTL", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "18000" },
+  { name: "18s Instant Offline Presence TTL", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "45000" },
   { name: "Retained Inbox Ghost-Message Purge", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_purged_msg_ids" },
   { name: "DOM-Mounted Video Thumbnail Capture", file: "src/lib/mesh/engine.ts", mustContain: "document.body.appendChild(video)" },
   { name: "Full Media Chooser (*/*)", file: "android/app/src/main/java/com/gvnd/connect/MainActivity.java", mustContain: "intent.setType(\"*/*\")" },

@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft, Ban, Check, CheckCheck, Clock, Copy, CornerUpRight, Edit3, FileText,
   Reply, Image as ImageIcon, Lock, MapPin, MessageCircle, Mic, MoreVertical,
-  Newspaper, Phone, PhoneOff, Plus, Radio, Repeat2, Search, Send, Star, Trash2,
+  Newspaper, ChevronDown, Phone, PhoneOff, Plus, Radio, Repeat2, Search, Send, Star, Trash2,
   UserRound, Users, Video, Volume2, X, ShieldCheck, ShieldAlert, QrCode, Wifi, Globe
 } from "lucide-react";
 import { getLocalHostShareUrl, openFileWithAndroidBridge } from "@/lib/mesh/nativeBridge";
@@ -385,6 +385,7 @@ function ChatPane({
   const longPressTimer = useRef<number | null>(null);
   const didLongPress = useRef(false);
   const [attach, setAttach] = useState(false);
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
 
   const selectedMsgs = msgs.filter((m) => selectedIds.includes(m.id));
   const selectionMode = selectedIds.length > 0;
@@ -709,27 +710,108 @@ function ChatPane({
                   type={snap.peers.find((p) => sameUid(p.globalId, key))?.verification?.type} 
                 />
               </div>
-              <div className="truncate font-mono text-xs text-muted">
-                {group ? `${group.members.length} members` : online ? "Online" : nameOf(snap, key)}
+              <div className="truncate text-xs text-muted">
+                {group
+                  ? `${group.members.length} members`
+                  : online
+                  ? <span className="font-medium text-primary">online</span>
+                  : (() => {
+                      let ts = (snap.peers.find((p) => sameUid(p.globalId, key)) as any)?.lastSeen || 0;
+                      if (!ts) {
+                        try {
+                          const c = JSON.parse(localStorage.getItem("meshnet_peer_cache") || "{}");
+                          const hit = Object.entries(c).find(([k]) => sameUid(k, key));
+                          ts = Number((hit?.[1] as any)?.lastSeen || 0);
+                        } catch {}
+                      }
+                      if (!ts) return "offline";
+                      const d = new Date(ts);
+                      const now = new Date();
+                      const timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+                      const isToday = d.toDateString() === now.toDateString();
+                      return isToday ? `last seen today at ${timeStr}` : `last seen ${d.toLocaleDateString([], { day: "2-digit", month: "short" })} at ${timeStr}`;
+                    })()}
               </div>
             </div>
           </button>
-          <IconBtn label="Search in chat" onClick={() => setShowFind((v) => !v)}>
-            <Search className="size-5" />
-          </IconBtn>
-          <IconBtn label={muted ? "Unmute" : "Mute"} onClick={() => eng.toggleMute(key)}>
-            <Volume2 className={`size-5 ${muted ? "text-primary" : ""}`} />
-          </IconBtn>
-          {!isGroupId(key) && (
-            <>
-              <IconBtn label="Voice call" onClick={() => void eng.startCall(key, "voice", { dialer: false }).then((err) => err && eng.note(err))}>
-                <Phone className="size-5" />
-              </IconBtn>
-              <IconBtn label="Video call" onClick={() => void eng.startCall(key, "video", { dialer: false }).then((err) => err && eng.note(err))}>
-                <Video className="size-5" />
-              </IconBtn>
-            </>
-          )}
+          <div className="relative flex shrink-0 items-center">
+            <div className="flex items-center overflow-hidden rounded-full border border-border bg-elevated/70">
+              {!isGroupId(key) && (
+                <button
+                  type="button"
+                  aria-label="Voice call"
+                  onClick={() => void eng.startCall(key, "voice", { dialer: false }).then((err) => err && eng.note(err))}
+                  className="grid h-9 w-9 place-items-center text-fg hover:bg-elevated"
+                >
+                  <Phone className="size-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="More chat actions"
+                onClick={() => setShowHeaderMenu((v) => !v)}
+                className="grid h-9 w-7 place-items-center border-l border-border/60 text-muted hover:bg-elevated hover:text-fg"
+              >
+                <ChevronDown className="size-4" />
+              </button>
+            </div>
+            {showHeaderMenu && (
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowHeaderMenu(false)}
+              >
+                <div
+                  className="absolute top-14 right-3 z-50 w-44 overflow-hidden rounded-2xl border border-border bg-surface py-1.5 text-sm shadow-2xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {!isGroupId(key) && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHeaderMenu(false);
+                          void eng.startCall(key, "voice", { dialer: false }).then((err) => err && eng.note(err));
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-elevated"
+                      >
+                        <Phone className="size-4 text-primary" /> Voice Call
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowHeaderMenu(false);
+                          void eng.startCall(key, "video", { dialer: false }).then((err) => err && eng.note(err));
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-elevated"
+                      >
+                        <Video className="size-4 text-primary" /> Video Call
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      eng.toggleMute(key);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-elevated"
+                  >
+                    <Volume2 className="size-4 text-muted" /> {muted ? "Unmute" : "Mute"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowHeaderMenu(false);
+                      setShowFind((v) => !v);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-elevated"
+                  >
+                    <Search className="size-4 text-muted" /> Search Chat
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </header>
       )}
       {showFind && (

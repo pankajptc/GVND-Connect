@@ -687,6 +687,16 @@ export class MeshEngine {
   deleteChat(tag: string): void {
     const oldIds = (this.chats[this.resolve(tag)] || []).map((m) => m.id);
     if (oldIds.length) this.markPurgedMsgs(oldIds);
+    try {
+      const cmap = JSON.parse(localStorage.getItem("gvnd_thread_cleared_at") || "{}");
+      const u = uidOf(thread);
+      if (u) { cmap[u] = Date.now(); localStorage.setItem("gvnd_thread_cleared_at", JSON.stringify(cmap)); }
+    } catch {}
+    try {
+      const cmap = JSON.parse(localStorage.getItem("gvnd_thread_cleared_at") || "{}");
+      const u = uidOf(tag);
+      if (u) { cmap[u] = Date.now(); localStorage.setItem("gvnd_thread_cleared_at", JSON.stringify(cmap)); }
+    } catch {}
     const k = this.resolve(tag);
     delete this.chats[k];
     delete this.chats[tag];
@@ -1525,7 +1535,7 @@ private async freshIdentity(): Promise<Identity> {
       const uid = uidOf(p.globalId);
       const prev = this.presence.get(uid);
       const seenAt = Number(p.lastSeen || 0);
-      if (!isPeerFresh(seenAt, 18000)) return;
+      if (!isPeerFresh(seenAt, 45000)) return;
       const freshAt = seenAt;
       const isGeneric = !p.name || p.name.startsWith("Peer ") || p.name === "GVND Peer";
       const resolvedName = !isGeneric ? p.name : (prev?.name || p.name || "Peer");
@@ -3333,6 +3343,11 @@ private async freshIdentity(): Promise<Identity> {
 
   private insert(thread: string, msg: Msg): boolean {
     if (this.isPurgedMsg(msg.id)) return false;
+    try {
+      const cmap = JSON.parse(localStorage.getItem("gvnd_thread_cleared_at") || "{}");
+      const peerUid = uidOf(sameUid(msg.from, this.me().globalId) ? msg.to : msg.from);
+      if (peerUid && cmap[peerUid] && msg.timestamp <= Number(cmap[peerUid])) return false;
+    } catch {}
     if (msg?.id && this.deletedForMe.has(msg.id)) return false;
     const k = uidOf(thread) || thread;
     const prev = this.chats[k] || this.chats[thread] || [];
