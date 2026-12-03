@@ -1,6 +1,8 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "Relay Chunk Pull Fallback for Offline Media", file: "src/lib/mesh/engine.ts", mustContain: "relayChunkPull" },
+  { name: "Native Android Document Card Preview", file: "src/components/mesh/MeshApp.tsx", mustContain: "Tap to open" },
   { name: "WhatsApp Date Dividers (Today/Yesterday)", file: "src/components/mesh/MeshApp.tsx", mustContain: "showDatePill" },
   { name: "Instant Connected Phase on Call Answer", file: "src/lib/mesh/engine.ts", mustContain: "phase: \"connected\"" },
   { name: "Ghost Call Deduplication & Retained Clear", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_seen_call_ids" },

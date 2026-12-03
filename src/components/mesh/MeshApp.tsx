@@ -1030,6 +1030,10 @@ function ChatPane({
                             if (selectionMode) return;
                             e.stopPropagation();
                             const fileMime = isPdfDoc ? "application/pdf" : (msg.mediaMime || "application/octet-stream");
+                            if (typeof window !== "undefined" && (window as any).AndroidBridge?.openBase64File && url.startsWith("data:")) {
+                              (window as any).AndroidBridge.openBase64File(url, docName, fileMime);
+                              return;
+                            }
                             onPreview({ url, mime: fileMime, name: docName });
                             return;
                           }}
@@ -1037,20 +1041,17 @@ function ChatPane({
                         >
                           {/* Top Document Page Visual Preview Strip (WhatsApp Style) */}
                           <div className="relative h-24 w-full overflow-hidden bg-white/95 px-3 py-2 text-neutral-800">
-                            {isPdfDoc ? (
-                              <embed
-                                src={`${url}#toolbar=0&navpanes=0&scrollbar=0&view=FitH`}
-                                type="application/pdf"
-                                className="pointer-events-none h-36 w-full border-0"
-                              />
-                            ) : (
-                              <div className="flex h-full flex-col justify-center gap-1.5 opacity-60">
-                                <div className="h-2 w-3/4 rounded bg-neutral-400" />
-                                <div className="h-2 w-full rounded bg-neutral-300" />
-                                <div className="h-2 w-5/6 rounded bg-neutral-300" />
-                                <div className="h-2 w-2/3 rounded bg-neutral-300" />
-                              </div>
-                            )}
+                            <div className="flex h-full items-center gap-3">
+    <div className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/15 font-mono text-xs font-bold text-primary">
+      {ext}
+    </div>
+    <div className="min-w-0 flex-1">
+      <div className="truncate text-xs font-semibold text-neutral-900">{docName}</div>
+      <div className="mt-0.5 text-[10px] font-medium text-neutral-500">
+        {ext} Document {sizeLabel ? `• ${sizeLabel}` : ""} • Tap to open
+      </div>
+    </div>
+  </div>
                             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-black/30 to-transparent" />
                           </div>
 

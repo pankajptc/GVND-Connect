@@ -512,6 +512,17 @@ export class MeshEngine {
         if (isResume && Date.now() - lastActive < 6000) return;
 
         this.activeDownloads.set(msgId, Date.now());
+        // relayChunkPull fallback when sender is offline
+        void fetch(`/api/mesh?fileId=${encodeURIComponent(m.mediaKey)}`).then(async (r) => {
+          if (!r.ok) return;
+          const j = await r.json().catch(() => null);
+          if (j?.data && typeof j.data === "string" && j.data.startsWith("data:")) {
+            this.rawMedia.set(m.mediaKey!, j.data);
+            this.urls[m.mediaKey!] = j.data;
+            this.patchMsg(msgId, (item) => ({ ...item, isDownloaded: true, transferProgress: undefined, status: "read" }));
+            this.emitPersist();
+          }
+        }).catch(() => {});
         const senderOnline = this.isOnline(m.from) || Boolean((gvndControl as any).isKnownOnMesh?.(m.from)?.found);
 
         const existingEntry = this.chunkBuffer.get(m.mediaKey);
@@ -2427,6 +2438,12 @@ private async freshIdentity(): Promise<Identity> {
         this.silentVouchForPeer(env.from, (vInfo as VerificationInfo | undefined)?.phoneHash);
       }
       this.retarget(env.from, env.fromName);
+      if (env.kind === "dm" && env.id && !sameUid(env.from, this.me().globalId)) {
+        void this.ship(
+          { v: 1, id: makeId("ack"), kind: "ack", from: this.me().globalId, fromName: this.me().name, to: env.from, payload: { msgId: (env.payload as any)?.id || env.id, status: "delivered" } },
+          [{ uid: uidOf(env.from), mail: false }]
+        );
+      }
       this.flush();
 
       // Agar peer background se wapas online aaya hai aur transfer 6s se ruka hua tha to resume karein
