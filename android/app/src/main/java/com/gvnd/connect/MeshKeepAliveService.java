@@ -13,10 +13,13 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import java.util.Timer;
+import java.util.TimerTask;
 
 public class MeshKeepAliveService extends Service {
     private static final String CHANNEL_ID = "gvnd_mesh_server_channel";
     private PowerManager.WakeLock wakeLock;
+    private Timer keepAliveTimer;
 
     @Override
     public void onCreate() {
@@ -63,6 +66,17 @@ public class MeshKeepAliveService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (keepAliveTimer == null) {
+            keepAliveTimer = new Timer(true);
+            keepAliveTimer.scheduleAtFixedRate(new TimerTask() {
+                @Override
+                public void run() {
+                    try {
+                        if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire();
+                    } catch (Exception ignored) {}
+                }
+            }, 15000, 15000);
+        }
         return START_STICKY;
     }
 

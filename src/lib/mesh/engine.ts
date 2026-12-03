@@ -320,7 +320,7 @@ export class MeshEngine {
             ...m,
             mediaKey: cachedMapping.compHash,
             mediaMime: cachedMapping.mime,
-            mediaThumb: cachedMapping.thumb,
+            mediaThumb: cachedMapping.thumb || m.mediaThumb,
             mediaSize: cachedMapping.size,
             transferProgress: 90,
           }));
@@ -336,7 +336,7 @@ export class MeshEngine {
 
       let processedBlob: Blob = file;
       let finalMime = mime;
-      let lightThumb = "";
+      let lightThumb = draftMsg.mediaThumb || "";
 
       if (file.size > 100 * 1024 * 1024) {
         this.inflight.delete(msgId);
@@ -512,7 +512,7 @@ export class MeshEngine {
         if (isResume && Date.now() - lastActive < 6000) return;
 
         this.activeDownloads.set(msgId, Date.now());
-        const senderOnline = this.isOnline(m.from);
+        const senderOnline = this.isOnline(m.from) || Boolean((gvndControl as any).isKnownOnMesh?.(m.from)?.found);
 
         const existingEntry = this.chunkBuffer.get(m.mediaKey);
         const currentPct =
@@ -3219,7 +3219,7 @@ private async freshIdentity(): Promise<Identity> {
       const u2 = uidOf(tag);
       const box = [u1, u2].sort().join("__");
       for (const m of list) {
-        if (!sameUid(m.from, this.me().globalId) && m.status !== "read") {
+        if (!sameUid(m.from, this.me().globalId) && m.status !== "read" && (!m.mediaKey || m.isDownloaded)) {
           (gvndControl as any).ackChatMessage?.(box, m.id, "read", m.from);
         }
       }

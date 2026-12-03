@@ -891,7 +891,11 @@ function ChatPane({
                     {/* Download Complete hone ke baad Video Card */}
                     {url && (msg.isDownloaded || mine) && msg.mediaMime?.startsWith("video/") && (
                       <div className="relative mt-1 overflow-hidden rounded-xl bg-black/60">
-                        <video src={url} poster={msg.mediaThumb || undefined} preload="metadata" muted className="max-h-56 w-full object-cover opacity-90" playsInline />
+                        {msg.mediaThumb ? (
+                          <img src={msg.mediaThumb} alt="" className="max-h-56 w-full object-cover opacity-95" />
+                        ) : (
+                          <video src={url} preload="metadata" muted className="max-h-56 w-full object-cover opacity-90" playsInline />
+                        )}
                         <div className="absolute inset-0 flex items-center justify-center">
                           <button
                             type="button"

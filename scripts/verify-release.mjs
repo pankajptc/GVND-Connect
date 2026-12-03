@@ -1,10 +1,12 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "Preserve Video Thumb Over Compression", file: "src/lib/mesh/engine.ts", mustContain: "draftMsg.mediaThumb || \"\"" },
+  { name: "Block Read ACK Until Media Downloaded", file: "src/lib/mesh/engine.ts", mustContain: "(!m.mediaKey || m.isDownloaded)" },
+  { name: "Direct Image Thumbnail Render on Video Card", file: "src/components/mesh/MeshApp.tsx", mustContain: "msg.mediaThumb ? (" },
   { name: "18s Instant Offline Presence TTL", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "18000" },
   { name: "Retained Inbox Ghost-Message Purge", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_purged_msg_ids" },
   { name: "DOM-Mounted Video Thumbnail Capture", file: "src/lib/mesh/engine.ts", mustContain: "document.body.appendChild(video)" },
-  { name: "Video Bubble Poster Attribute", file: "src/components/mesh/MeshApp.tsx", mustContain: "poster={msg.mediaThumb" },
   { name: "Full Media Chooser (*/*)", file: "android/app/src/main/java/com/gvnd/connect/MainActivity.java", mustContain: "intent.setType(\"*/*\")" },
   { name: "Circular Avatar Android Notification", file: "android/app/src/main/java/com/gvnd/connect/MainActivity.java", mustContain: "setLargeIcon(out)" },
   { name: "Background Service Auto-Restart", file: "android/app/src/main/java/com/gvnd/connect/MeshKeepAliveService.java", mustContain: "onTaskRemoved" },
