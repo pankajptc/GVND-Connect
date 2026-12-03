@@ -61,7 +61,7 @@ class WssMeshBridge {
         if (type === 2) {
           this.ws = ws;
           this.connected = true;
-          this.subscribe("gvnd/v1/presence");
+          this.subscribe("gvnd/v1/presence/#");
           this.subscribe("gvnd/v1/msg/#");
           this.subscribe("gvnd/v1/ack/#");
           this.subscribe("gvnd/v1/rtc/#");
@@ -164,7 +164,13 @@ class GvndControlPlane {
         this.bridge = new WssMeshBridge((topic, raw) => {
           try {
             const data = JSON.parse(raw);
-            if (topic === "gvnd/v1/presence" && data?.globalId) {
+            if (topic.startsWith("gvnd/v1/presence/") && data?.globalId) {
+              if (data.offline || data.lastSeen === 0) {
+                this.seenDirectory.delete(String(data.globalId).toLowerCase());
+                const offUid = String(data.globalId).split("#").pop()?.toLowerCase();
+                if (offUid) this.seenDirectory.delete(offUid);
+                return;
+              }
               const p = {
                 globalId: String(data.globalId),
                 name: String(data.name || "GVND Peer"),
@@ -226,7 +232,8 @@ class GvndControlPlane {
   public announceOffline(globalId: string) {
     try {
       const payload = { app: "GVND_CONNECT_2026", globalId, name: "", lastSeen: 0, offline: true };
-      this.bridge?.publish("gvnd/v1/presence", JSON.stringify(payload));
+      const offUid = String(globalId || "").split("#").pop()?.toLowerCase();
+      if (offUid) this.bridge?.publish(`gvnd/v1/presence/${offUid}`, JSON.stringify(payload), true);
     } catch {}
   }
 
@@ -243,8 +250,8 @@ class GvndControlPlane {
         avatarUrl: peer.avatarUrl || "",
         lastSeen: now,
       };
-      this.bridge?.publish("gvnd/v1/presence", JSON.stringify(payload));
       const uid = peer.globalId.split("#").pop()?.toLowerCase() || peer.globalId.toLowerCase();
+      this.bridge?.publish(`gvnd/v1/presence/${uid}`, JSON.stringify(payload), true);
       this.gun?.get(NAMESPACE).get("peers").get(uid).put(payload);
     } catch (err) { logMeshWarn("gun_announce", err); }
   }

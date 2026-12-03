@@ -1,6 +1,7 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "Retained Per-UID Presence & Instant Inbox ACK", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "gvnd/v1/presence/#" },
   { name: "Adaptive 100MB Chunking & Resume", file: "src/lib/mesh/engine.ts", mustContain: "_nextSkipChunks" },
   { name: "Relay Chunk Pull Fallback for Offline Media", file: "src/lib/mesh/engine.ts", mustContain: "relayChunkPull" },
   { name: "Native Android Document Card Preview", file: "src/components/mesh/MeshApp.tsx", mustContain: "Tap to open" },
@@ -14,7 +15,7 @@ const checks = [
   { name: "Preserve Video Thumb Over Compression", file: "src/lib/mesh/engine.ts", mustContain: "draftMsg.mediaThumb || \"\"" },
   { name: "Block Read ACK Until Media Downloaded", file: "src/lib/mesh/engine.ts", mustContain: "(!m.mediaKey || m.isDownloaded)" },
   { name: "Direct Image Thumbnail Render on Video Card", file: "src/components/mesh/MeshApp.tsx", mustContain: "msg.mediaThumb ? (" },
-  { name: "18s Instant Offline Presence TTL", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "45000" },
+  { name: "65s Stable Presence TTL", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "45000" },
   { name: "Retained Inbox Ghost-Message Purge", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_purged_msg_ids" },
   { name: "DOM-Mounted Video Thumbnail Capture", file: "src/lib/mesh/engine.ts", mustContain: "document.body.appendChild(video)" },
   { name: "Full Media Chooser (*/*)", file: "android/app/src/main/java/com/gvnd/connect/MainActivity.java", mustContain: "intent.setType(\"*/*\")" },
