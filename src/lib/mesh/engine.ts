@@ -548,7 +548,7 @@ export class MeshEngine {
             from: this.me().globalId,
             fromName: this.me().name,
             to: m.from,
-            payload: { fileId: m.mediaKey, index: -1, total: 0, data: "FETCH", mime: m.mediaMime || "", name: m.mediaName || "" },
+            payload: { fileId: m.mediaKey, index: -1, total: existingEntry?.total || 0, data: "FETCH", mime: m.mediaMime || "", name: m.mediaName || "", have: existingEntry ? Array.from(existingEntry.chunks.keys()) : [] } as any,
             ttl: 4,
           },
           [{ uid: uidOf(m.from), mail: !senderOnline }]
@@ -1670,7 +1670,8 @@ private async freshIdentity(): Promise<Identity> {
               fr.readAsDataURL(b);
             }).catch(() => {});
           } else {
-            void this.deliverChunked(req.from, req.fileId, "media", "application/octet-stream", raw, req.msgId);
+            const origMime = raw.startsWith("data:") ? raw.slice(5, raw.indexOf(";")) || "application/octet-stream" : "application/octet-stream";
+            void this.deliverChunked(req.from, req.fileId, req.name || "media", req.mime || origMime, raw, req.msgId);
           }
         } else {
           void getMediaObjectUrl(req.fileId).then((objUrl) => {
@@ -2488,6 +2489,10 @@ private async freshIdentity(): Promise<Identity> {
 
       // Jab receiver download button dabakar request karta hai (Direct Sender ya Mesh Swarm peer se)
       if (chunk.index === -1 && (chunk.data === "FETCH" || chunk.data === "FETCH_SWARM")) {
+        if (Array.isArray((chunk as any).have) && (chunk as any).have.length > 0) {
+          if (!(this as any)._nextSkipChunks) (this as any)._nextSkipChunks = new Map();
+          (this as any)._nextSkipChunks.set(chunk.fileId, (chunk as any).have);
+        }
         const sendFromMemoryOrDb = async () => {
           let fullData = this.rawMedia.get(chunk.fileId);
           if (fullData) {
@@ -2752,9 +2757,11 @@ private async freshIdentity(): Promise<Identity> {
 
   private async deliverChunked(to: string, fileId: string, name: string, mime: string, dataUrl: string, msgId?: string): Promise<void> {
     // 32KB Optimal WebRTC Chunk Size (JSON + Signature + JWK key milkar ~34KB rehta hai, jo WebRTC ke 64KB SCTP limit se kabhi drop nahi hota)
-    const CHUNK_SIZE = 32768;
+    const CHUNK_SIZE = dataUrl.length > 2 * 1024 * 1024 ? 49152 : 24576;
     const chunks = sliceDataUrl(dataUrl, CHUNK_SIZE);
     const total = chunks.length;
+    const skipSet = new Set<number>((this as any)._nextSkipChunks?.get(fileId) || []);
+    (this as any)._nextSkipChunks?.delete(fileId);
 
     const targetMsgId = msgId || (() => {
       for (const list of Object.values(this.chats)) {
@@ -2765,6 +2772,7 @@ private async freshIdentity(): Promise<Identity> {
     })();
 
     for (let i = 0; i < total; i++) {
+      if (skipSet.has(i)) continue;
       const chunkPayload: FileChunk = {
         fileId,
         index: i,

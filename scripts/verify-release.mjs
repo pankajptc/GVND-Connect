@@ -1,6 +1,7 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "Adaptive 100MB Chunking & Resume", file: "src/lib/mesh/engine.ts", mustContain: "_nextSkipChunks" },
   { name: "Relay Chunk Pull Fallback for Offline Media", file: "src/lib/mesh/engine.ts", mustContain: "relayChunkPull" },
   { name: "Native Android Document Card Preview", file: "src/components/mesh/MeshApp.tsx", mustContain: "Tap to open" },
   { name: "WhatsApp Date Dividers (Today/Yesterday)", file: "src/components/mesh/MeshApp.tsx", mustContain: "showDatePill" },
