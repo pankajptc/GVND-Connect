@@ -1080,7 +1080,7 @@ export function ProfilePane({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine
       <div className="flex gap-2">
         <button
           type="button"
-          className="min-h-11 flex-1 rounded-xl border border-border text-sm font-semibold hover:border-primary active:scale-95 transition-all"
+          className="hidden"
           onClick={async () => {
             const pwd = window.prompt("Backup encrypt karne ke liye Security PIN ya Password banayein:");
             if (pwd === null) return;
@@ -1099,7 +1099,7 @@ export function ProfilePane({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine
         </button>
         <button
           type="button"
-          className="min-h-11 flex-1 rounded-xl border border-border text-sm font-semibold hover:border-primary active:scale-95 transition-all"
+          className="hidden"
           onClick={() => {
             if (typeof window !== "undefined" && (window as any).AndroidBridge?.pickNativeFile) {
               (window as any).AndroidBridge.pickNativeFile("*/*", "restore_meshvault");

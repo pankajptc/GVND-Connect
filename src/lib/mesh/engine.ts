@@ -522,6 +522,12 @@ export class MeshEngine {
 
         this.patchMsg(msgId, (item) => ({ ...item, transferProgress: currentPct }));
         this.emit();
+        window.setTimeout(() => {
+          const cur = (this.chats[this.resolve(m.from)] || []).find((x) => x.id === msgId);
+          if (cur && !cur.isDownloaded) {
+            void this.requestMediaDownload(msgId, true);
+          }
+        }, 3500);
 
         await this.ship(
           {
@@ -744,6 +750,14 @@ export class MeshEngine {
   }
 
   saveContact(name: string, tag: string): string | null {
+    if (tag.startsWith("phone:")) {
+      const cleanName = (name || tag.slice(6)).trim().slice(0, 48);
+      if (!this.contacts.some((c) => c.tag === tag)) {
+        this.contacts.push({ name: cleanName, tag, phone: tag.slice(6), addedAt: Date.now() });
+        this.emitPersist();
+      }
+      return null;
+    }
     if (tag && !tag.trim().startsWith("@") && !isGroupId(tag.trim())) {
       const pMatch = this.snap.peers.find((p) => sameUid(p.globalId, tag.trim()));
       tag = pMatch?.globalId || `@peer@${this.me().hub || "mrt"}#${uidOf(tag.trim())}`;
@@ -2772,7 +2786,7 @@ private async freshIdentity(): Promise<Identity> {
     for (const list of Object.values(this.chats)) {
       const m = list.find((item) => item.mediaKey === fileId);
       if (m && sameUid(m.from, this.me().globalId)) {
-        this.patchMsg(m.id, (item) => ({ ...item, status: "sent", transferProgress: undefined }));
+        this.patchMsg(m.id, (item) => ({ ...item, status: item.status === "read" || item.status === "delivered" ? item.status : "sent", transferProgress: undefined }));
         this.emitPersist();
         break;
       }
@@ -2901,7 +2915,7 @@ private async freshIdentity(): Promise<Identity> {
       for (const msg of list) {
         if (msg.status !== "queued" || !sameUid(msg.from, this.me().globalId)) continue;
         // Agar delivery 45 second se pending ho aur peer offline ho to loop na phasayein
-        if (Date.now() - msg.timestamp > 45000 && !this.isOnline(msg.to)) continue;
+        if (Date.now() - msg.timestamp > 86400000 && !this.isOnline(msg.to)) continue;
         void this.deliver(msg).then(() => void this.syncMeshApi());
       }
     }

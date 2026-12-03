@@ -1,6 +1,8 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "50-by-50 Phonebook Sync & Invite", file: "src/lib/mesh/engine.ts", mustContain: "tag.startsWith(\"phone:\")" },
+  { name: "Auto-Retry Media Chunk Download", file: "src/lib/mesh/engine.ts", mustContain: "requestMediaDownload(msgId, true)" },
   { name: "Thread Cleared Cutoff Against Reposts", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_thread_cleared_at" },
   { name: "WhatsApp Last Seen & Dropdown Header", file: "src/components/mesh/MeshApp.tsx", mustContain: "last seen today at" },
   { name: "Preserve Video Thumb Over Compression", file: "src/lib/mesh/engine.ts", mustContain: "draftMsg.mediaThumb || \"\"" },
