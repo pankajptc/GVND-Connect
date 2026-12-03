@@ -227,7 +227,7 @@ export class MeshEngine {
         video.muted = true;
         video.playsInline = true;
         video.currentTime = 0.5;
-        video.onloadeddata = () => {
+        video.onseeked = () => {
           try {
             const canvas = document.createElement("canvas");
             canvas.width = 160;

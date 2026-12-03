@@ -11,6 +11,7 @@ const PUBLIC_RELAYS = [
 class WssMeshBridge {
   private ws: WebSocket | null = null;
   private pingTimer: number | null = null;
+  private lastPong = 0;
   private connected = false;
   private urlIdx = 0;
   private urls = [
@@ -56,6 +57,7 @@ class WssMeshBridge {
       ws.onmessage = (ev) => {
         const buf = new Uint8Array(ev.data as ArrayBuffer);
         const type = buf[0] >> 4;
+        this.lastPong = Date.now();
         if (type === 2) {
           this.ws = ws;
           this.connected = true;
@@ -68,11 +70,15 @@ class WssMeshBridge {
           this.subscribe("gvnd/v1/chunk/#");
           this.subscribe("gvnd/v1/req/#");
           if (this.pingTimer) clearInterval(this.pingTimer);
+          this.lastPong = Date.now();
           this.pingTimer = window.setInterval(() => {
-            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-              this.ws.send(new Uint8Array([0xc0, 0x00]));
+            if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+            if (Date.now() - this.lastPong > 25000) {
+              try { this.ws.close(); } catch {}
+              return;
             }
-          }, 20000);
+            this.ws.send(new Uint8Array([0xc0, 0x00]));
+          }, 10000);
         } else {
           let offset = 0;
           while (offset < buf.length) {

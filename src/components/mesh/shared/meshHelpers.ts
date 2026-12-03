@@ -61,6 +61,9 @@ export function nameOf(snap: Snap, tag: string): string {
     const cachedName = (hit?.[1] as any)?.name;
     if (cachedName && !cachedName.startsWith("Peer ") && cachedName !== "GVND Peer") return cachedName;
   } catch {}
+  // Check contacts/cache by uid again before falling back to raw tag
+  const looseContact = snap.contacts.find((c) => uidOf(c.tag) === uidOf(tag));
+  if (looseContact?.name) return looseContact.name;
   if (tag.startsWith("@") && tag.includes("@", 1)) {
     const handle = tag.slice(1).split("@")[0];
     if (handle && !handle.startsWith("peer")) return handle.charAt(0).toUpperCase() + handle.slice(1);
