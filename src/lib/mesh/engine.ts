@@ -1147,7 +1147,7 @@ export class MeshEngine {
         name: inc.name,
         mode: inc.mode,
         direction: "in",
-        phase: "ringing",
+        phase: "connected",
         seconds: 0,
         mic: true,
         cam: inc.mode === "video",
@@ -3015,6 +3015,14 @@ private async freshIdentity(): Promise<Identity> {
 
   private async acceptCallSignal(from: string, name: string, body: CallBody): Promise<void> {
     if (body.action === "offer") {
+      if (body.callId) {
+        try {
+          const seen = JSON.parse(localStorage.getItem("gvnd_seen_call_ids") || "[]");
+          if (seen.includes(body.callId)) return;
+          seen.push(body.callId);
+          localStorage.setItem("gvnd_seen_call_ids", JSON.stringify(seen.slice(-50)));
+        } catch {}
+      }
       if (this.live || this.incoming) {
         await this.wireCall(from, { action: "reject", callId: body.callId, reason: "busy" });
         return;

@@ -1,6 +1,9 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "WhatsApp Date Dividers (Today/Yesterday)", file: "src/components/mesh/MeshApp.tsx", mustContain: "showDatePill" },
+  { name: "Instant Connected Phase on Call Answer", file: "src/lib/mesh/engine.ts", mustContain: "phase: \"connected\"" },
+  { name: "Ghost Call Deduplication & Retained Clear", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_seen_call_ids" },
   { name: "50-by-50 Phonebook Sync & Invite", file: "src/lib/mesh/engine.ts", mustContain: "tag.startsWith(\"phone:\")" },
   { name: "Auto-Retry Media Chunk Download", file: "src/lib/mesh/engine.ts", mustContain: "requestMediaDownload(msgId, true)" },
   { name: "Thread Cleared Cutoff Against Reposts", file: "src/lib/mesh/engine.ts", mustContain: "gvnd_thread_cleared_at" },

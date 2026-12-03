@@ -826,13 +826,30 @@ function ChatPane({
         </label>
       )}
       <div ref={boxRef} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3">
-        {shown.map((msg) => {
+        {shown.map((msg, idx) => {
+          const curDate = new Date(msg.timestamp || Date.now());
+          const prevDate = idx > 0 ? new Date(shown[idx - 1].timestamp || Date.now()) : null;
+          const showDatePill = !prevDate || curDate.toDateString() !== prevDate.toDateString();
+          const now = new Date();
+          const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+          const dateLabel = curDate.toDateString() === now.toDateString()
+            ? "Today"
+            : curDate.toDateString() === yesterday.toDateString()
+            ? "Yesterday"
+            : curDate.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
           const mine = sameUid(msg.from, snap.me.globalId);
           const url = msg.mediaKey ? safeMediaSrc(snap.urls[msg.mediaKey]) : null;
           const isSelected = selectedIds.includes(msg.id);
           return (
-            <div
-              key={msg.id}
+            <div key={msg.id} className="flex flex-col">
+              {showDatePill && (
+                <div className="my-2 flex justify-center">
+                  <span className="rounded-lg border border-border/60 bg-surface/90 px-3 py-1 text-[11px] font-medium text-muted shadow-sm">
+                    {dateLabel}
+                  </span>
+                </div>
+              )}
+              <div
               onPointerDown={(e) => {
                 if (e.button === 0 || e.pointerType === "touch") handlePressStart(msg.id);
               }}
@@ -1072,6 +1089,7 @@ function ChatPane({
                   {mine && !msg.system && <Tick status={msg.status} />}
                 </div>
               </div>
+            </div>
             </div>
           );
         })}

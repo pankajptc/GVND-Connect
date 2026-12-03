@@ -1031,7 +1031,7 @@ export function ProfilePane({ snap, eng, onOpen }: { snap: Snap; eng: MeshEngine
       </form>
 
       <form
-        className="space-y-2 rounded-2xl border border-border p-3"
+        className="hidden"
         onSubmit={(e) => {
           e.preventDefault();
           const err = eng.setPassphrase(key);
