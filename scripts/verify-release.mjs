@@ -1,6 +1,8 @@
 import fs from "node:fs";
 
 const checks = [
+  { name: "MQTT Last Will Offline Presence", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "willTopic" },
+  { name: "Stall-Only 15s Download Retry", file: "src/lib/mesh/engine.ts", mustContain: "Date.now() - lastBeat >= 14000" },
   { name: "Retained Per-UID Presence & Instant Inbox ACK", file: "src/lib/mesh/gunControlPlane.ts", mustContain: "gvnd/v1/presence/#" },
   { name: "Adaptive 100MB Chunking & Resume", file: "src/lib/mesh/engine.ts", mustContain: "_nextSkipChunks" },
   { name: "Relay Chunk Pull Fallback for Offline Media", file: "src/lib/mesh/engine.ts", mustContain: "relayChunkPull" },

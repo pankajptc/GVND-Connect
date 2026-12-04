@@ -535,10 +535,11 @@ export class MeshEngine {
         this.emit();
         window.setTimeout(() => {
           const cur = (this.chats[this.resolve(m.from)] || []).find((x) => x.id === msgId);
-          if (cur && !cur.isDownloaded) {
+          const lastBeat = this.activeDownloads.get(msgId) || 0;
+          if (cur && !cur.isDownloaded && Date.now() - lastBeat >= 14000) {
             void this.requestMediaDownload(msgId, true);
           }
-        }, 3500);
+        }, 15000);
 
         await this.ship(
           {
@@ -2803,9 +2804,7 @@ private async freshIdentity(): Promise<Identity> {
       }
 
       // Har 3 chunks par 5ms yield taaki WebRTC send buffer overflow na ho
-      if (i % 3 === 0) {
-        await new Promise((r) => setTimeout(r, 5));
-      }
+      await new Promise((r) => setTimeout(r, 45));
     }
 
     for (const list of Object.values(this.chats)) {

@@ -49,7 +49,18 @@ class WssMeshBridge {
       ws.binaryType = "arraybuffer";
       ws.onopen = () => {
         const cid = "gvnd_" + Math.random().toString(36).slice(2, 10);
-        const vh = [0, 4, 77, 81, 84, 84, 4, 2, 0, 60];
+        const myId = (this as any)._selfGlobalId || "";
+        const myUid = String(myId).split("#").pop()?.toLowerCase();
+        if (myUid) {
+          const willTopic = this.encodeStr(`gvnd/v1/presence/${myUid}`);
+          const willMsg = this.encodeStr(JSON.stringify({ app: "GVND_CONNECT_2026", globalId: myId, name: "", lastSeen: 0, offline: true }));
+          const vh = [0, 4, 77, 81, 84, 84, 4, 0x26, 0, 45];
+          const pl = [...this.encodeStr(cid), ...willTopic, ...willMsg];
+          const pkt = new Uint8Array([0x10, ...this.encodeLen(vh.length + pl.length), ...vh, ...pl]);
+          ws.send(pkt);
+          return;
+        }
+        const vh = [0, 4, 77, 81, 84, 84, 4, 2, 0, 45];
         const pl = this.encodeStr(cid);
         const pkt = new Uint8Array([0x10, ...this.encodeLen(vh.length + pl.length), ...vh, ...pl]);
         ws.send(pkt);
@@ -251,6 +262,9 @@ class GvndControlPlane {
         lastSeen: now,
       };
       const uid = peer.globalId.split("#").pop()?.toLowerCase() || peer.globalId.toLowerCase();
+      if (this.bridge && !(this.bridge as any)._selfGlobalId) {
+        (this.bridge as any)._selfGlobalId = peer.globalId;
+      }
       this.bridge?.publish(`gvnd/v1/presence/${uid}`, JSON.stringify(payload), true);
       this.gun?.get(NAMESPACE).get("peers").get(uid).put(payload);
     } catch (err) { logMeshWarn("gun_announce", err); }
