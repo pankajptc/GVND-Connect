@@ -1796,6 +1796,19 @@ private async freshIdentity(): Promise<Identity> {
 
     // Recent SHA-256 original->compressed hash mappings export karein (Max 30 entries)
     const hashSyncExport = Array.from(this.hashDirectory.entries()).slice(-30);
+    if (typeof window !== "undefined" && !(window as any).__gvndReconnectBound) {
+      (window as any).__gvndReconnectBound = true;
+      window.addEventListener("gvnd-mqtt-reconnected", () => {
+        gvndControl.clearRetainedRtcSlot(this.me().globalId);
+        gvndControl.announcePeer({
+          globalId: this.me().globalId,
+          name: this.me().name,
+          bio: this.me().bio,
+          avatarUrl: this.me().avatarUrl,
+        });
+        void this.flushOutbox();
+      });
+    }
     gvndControl.clearRetainedRtcSlot(this.me().globalId);
     gvndControl.announcePeer({
       globalId: this.me().globalId,

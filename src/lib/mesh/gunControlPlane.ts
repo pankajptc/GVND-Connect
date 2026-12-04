@@ -74,8 +74,6 @@ class WssMeshBridge {
           this.connected = true;
           this.urlIdx = 0;
           try { (window as any).__gvndMqttStatus = "CONNECTED: " + url; } catch {}
-          this.urlIdx = 0;
-          try { (window as any).__gvndMqttStatus = "CONNECTED: " + url; } catch {}
           this.subscribe("gvnd/v1/presence/#");
           this.subscribe("gvnd/v1/msg/#");
           this.subscribe("gvnd/v1/ack/#");
@@ -121,7 +119,6 @@ class WssMeshBridge {
         }
       };
       ws.onclose = () => {
-        try { (window as any).__gvndMqttStatus = "DISCONNECTED (retrying...)"; } catch {}
         try { (window as any).__gvndMqttStatus = "DISCONNECTED (retrying...)"; } catch {}
         this.connected = false;
         this.ws = null;
