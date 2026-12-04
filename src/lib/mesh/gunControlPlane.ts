@@ -43,7 +43,7 @@ class WssMeshBridge {
 
   private connect() {
     try {
-      const url = this.urls[this.urlIdx % this.urls.length];
+      const url = this.urls[this.urlIdx === 0 ? 0 : (this.urlIdx % this.urls.length)];
       this.urlIdx += 1;
       const ws = new WebSocket(url, "mqtt");
       ws.binaryType = "arraybuffer";
@@ -72,6 +72,10 @@ class WssMeshBridge {
         if (type === 2) {
           this.ws = ws;
           this.connected = true;
+          this.urlIdx = 0;
+          try { (window as any).__gvndMqttStatus = "CONNECTED: " + url; } catch {}
+          this.urlIdx = 0;
+          try { (window as any).__gvndMqttStatus = "CONNECTED: " + url; } catch {}
           this.subscribe("gvnd/v1/presence/#");
           this.subscribe("gvnd/v1/msg/#");
           this.subscribe("gvnd/v1/ack/#");
@@ -117,6 +121,8 @@ class WssMeshBridge {
         }
       };
       ws.onclose = () => {
+        try { (window as any).__gvndMqttStatus = "DISCONNECTED (retrying...)"; } catch {}
+        try { (window as any).__gvndMqttStatus = "DISCONNECTED (retrying...)"; } catch {}
         this.connected = false;
         this.ws = null;
         setTimeout(() => this.connect(), 3000);
