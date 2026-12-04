@@ -1,4 +1,4 @@
-name: Build GVND Connect APK v1.4.4
+name: Build GVND Connect APK v1.4.5
 
 on:
   push:
@@ -21,8 +21,11 @@ jobs:
       - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Generate True PNG App Icons from GC Logo
         run: |
@@ -49,26 +52,14 @@ jobs:
           node scripts/prepare-cap-web.mjs
           npx cap sync android
 
-      - name: Build Signed Release APK v1.4.4 (Fixed Deterministic Certificate)
+      - name: Build Signed Release APK v1.4.5
         run: |
-          cd android/app
-          if [ ! -f gvnd-release.jks ]; then
-          python3 - << 'PY'
-          import subprocess
-          # Deterministic RSA-2048 key using fixed seed via OpenSSL rand file so SHA-256 cert never changes across CI runs
-          with open("seed.bin", "wb") as f:
-              f.write(b"GVND_CONNECT_PERMANENT_SIGNING_SEED_2026_MEERUT_" * 32)
-          subprocess.run(["openssl", "genrsa", "-rand", "seed.bin", "-out", "key.pem", "2048"], check=True)
-          subprocess.run(["openssl", "req", "-new", "-x509", "-key", "key.pem", "-out", "cert.pem", "-days", "10000", "-subj", "/CN=GVND Connect/OU=Mesh/O=GVND/L=Meerut/ST=UP/C=IN"], check=True)
-          subprocess.run(["openssl", "pkcs12", "-export", "-in", "cert.pem", "-inkey", "key.pem", "-out", "gvnd-release.jks", "-name", "gvndkey", "-passout", "pass:gvndconnect"], check=True)
-          PY
-          fi
-          cd ..
+          cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --no-daemon --max-workers=2
 
-      - name: Upload GVND Connect v1.4.4 Signed APK
+      - name: Upload GVND Connect v1.4.5 Signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: GVND-Connect-v1.4.4-Signed-APK
+          name: GVND-Connect-v1.4.5-Signed-APK
           path: android/app/build/outputs/apk/release/app-release.apk
