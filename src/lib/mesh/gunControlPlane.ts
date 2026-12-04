@@ -80,6 +80,7 @@ class WssMeshBridge {
           this.subscribe("gvnd/v1/typing/#");
           this.subscribe("gvnd/v1/chunk/#");
           this.subscribe("gvnd/v1/req/#");
+          window.dispatchEvent(new Event("gvnd-mqtt-reconnected"));
           if (this.pingTimer) clearInterval(this.pingTimer);
           this.lastPong = Date.now();
           this.pingTimer = window.setInterval(() => {
@@ -250,7 +251,7 @@ class GvndControlPlane {
 
   public announcePeer(peer: { globalId: string; name: string; bio?: string; avatarUrl?: string }) {
     try {
-      if (Date.now() - this.lastAnnounce < 2000) return;
+      if (Date.now() - this.lastAnnounce < 1500) return;
       this.lastAnnounce = Date.now();
       const now = Date.now();
       const payload = {
@@ -389,10 +390,17 @@ class GvndControlPlane {
     this.typingCallbacks.push(cb);
   }
 
+  public clearRetainedRtcSlot(myGlobalId: string) {
+    try {
+      const uid = String(myGlobalId || "").split("#").pop()?.toLowerCase();
+      if (uid) this.bridge?.publish(`gvnd/v1/rtc/${uid}`, "", true);
+    } catch {}
+  }
+
   public sendRtcSignal(from: string, fromName: string, to: string, body: any) {
     try {
       const targetUid = String(to || "").split("#").pop()?.toLowerCase() || String(to || "").toLowerCase();
-      this.bridge?.publish(`gvnd/v1/rtc/${targetUid}`, JSON.stringify({ from, fromName, to, body }), body?.action === "offer");
+      this.bridge?.publish(`gvnd/v1/rtc/${targetUid}`, JSON.stringify({ from, fromName, to, body }), false);
     } catch (err) { logMeshWarn("rtc_pub", err); }
   }
 

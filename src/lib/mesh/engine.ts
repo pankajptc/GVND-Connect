@@ -1796,6 +1796,7 @@ private async freshIdentity(): Promise<Identity> {
 
     // Recent SHA-256 original->compressed hash mappings export karein (Max 30 entries)
     const hashSyncExport = Array.from(this.hashDirectory.entries()).slice(-30);
+    gvndControl.clearRetainedRtcSlot(this.me().globalId);
     gvndControl.announcePeer({
       globalId: this.me().globalId,
       name: this.me().name,
@@ -3100,6 +3101,11 @@ private async freshIdentity(): Promise<Identity> {
     pc.onicecandidate = (event) => {
       if (!event.candidate) return;
       void this.wireCall(peer, { action: "ice", callId, candidate: event.candidate.toJSON() });
+    };
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+        this.markConnected();
+      }
     };
     pc.ontrack = (event) => {
       this.remoteStream = event.streams[0] ?? new MediaStream([event.track]);
